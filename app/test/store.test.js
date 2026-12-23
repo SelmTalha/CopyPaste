@@ -6,7 +6,6 @@ const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
-const { execFileSync } = require('child_process');
 const { openStore } = require('../src/store');
 
 async function setup(t, options) {
@@ -18,12 +17,7 @@ async function setup(t, options) {
 const text = (s, extra) => ({ type: 'text', content: Buffer.from(s), mime: 'text/plain', ext: 'txt', source: { via: 'desktop' }, ...extra });
 const files = (dir) => fs.readdirSync(dir, { recursive: true, withFileTypes: true })
   .filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name));
-const contains = (dir, needle) => files(dir).some((f) => {
-  const data = fs.readFileSync(f);
-  return (/objects[\\/][0-9a-f]{2}[\\/]/.test(f) ? zlib.inflateSync(data) : data).includes(needle);
-});
-const hasGit = (() => { try { execFileSync('git', ['--version']); return true; } catch { return false; } })();
-const gitCli = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
+const contains = (dir, needle) => files(dir).some((f) => fs.readFileSync(f).includes(needle));
 
 test('bayt bayt geri okuma, yan dosya çakışması, ext temizliği', async (t) => {
   const { store } = await setup(t);
@@ -61,24 +55,19 @@ test('yineleme, kaynak birleştirme, sayımlar, arama, yeniden açma', async (t)
   assert.equal(next.list().total, 2);
   assert.equal(next.get(a.item.id).pinned, true);
   assert.equal(fs.existsSync(path.join(month, 'x.tmp-0123abcd')), false);
-  assert.ok((await next.log()).every((c) => !c.message.includes('IŞIK')));
-  if (hasGit) assert.doesNotMatch(gitCli(dir, 'status', '--porcelain'), /^[ MADRC]{2} /m);
+  assert.equal(fs.existsSync(path.join(dir, '.git')), false);
   await next.close();
 });
 
-test('çöp, geri yükleme, onarım', async (t) => {
-  const { store } = await setup(t);
+test('çöp ve geri yükleme', async (t) => {
+  const { store, dir } = await setup(t);
   const { item } = await store.add(text('saklanan içerik', { html: '<i>s</i>' }));
   const file = store.contentPath(item.id);
-  fs.writeFileSync(file, 'bozuldu');
-  assert.equal((await store.readContent(item.id)).toString(), 'saklanan içerik');
-  assert.equal(fs.readFileSync(file, 'utf8'), 'saklanan içerik');
-  fs.rmSync(file);
-  assert.equal((await store.readContent(item.id)).toString(), 'saklanan içerik');
-  assert.ok(fs.existsSync(file));
 
   await store.trash(item.id);
   assert.equal(fs.existsSync(file), false);
+  assert.equal(files(dir).length, 3); // meta, içerik ve html: her biri diskte bir kez
+  assert.equal(await store.readHtml(item.id), '<i>s</i>');
   assert.equal(store.contentPath(item.id), null);
   assert.equal(store.counts().trash, 1);
   assert.equal(store.counts().all, 0);
@@ -87,6 +76,9 @@ test('çöp, geri yükleme, onarım', async (t) => {
   await store.restore(item.id);
   assert.equal(fs.readFileSync(file, 'utf8'), 'saklanan içerik');
   assert.equal(await store.readHtml(item.id), '<i>s</i>');
+  assert.equal(files(dir).length, 3);
+  fs.rmSync(file);
+  await assert.rejects(store.readContent(item.id), /bulunamadı/);
 });
 
 test('kalıcı silme geri döndürülemez, çöpteki diğer öğe korunur', async (t) => {
@@ -108,19 +100,6 @@ test('kalıcı silme geri döndürülemez, çöpteki diğer öğe korunur', asyn
     assert.equal((await s.readContent(live.id)).toString(), 'yaşayan');
   };
   await check(store);
-  assert.equal((await store.log()).length, 1);
-  if (hasGit) {
-    gitCli(dir, 'fsck', '--full');
-    gitCli(dir, 'gc', '--prune=now', '--quiet');
-    await check(store);
-  }
-  // gc sonrası paketlenmiş depoda da kalıcı silme çalışmalı
-  const extra = (await store.add(text('GIZLI-IKINCI-789'))).item;
-  if (hasGit) gitCli(dir, 'gc', '--prune=now', '--quiet');
-  await store.purge(extra.id);
-  assert.equal(files(dir).some((f) => f.endsWith('.pack')), false);
-  assert.equal(contains(dir, 'GIZLI-IKINCI-789'), false);
-  await check(store);
   await store.close();
 
   const next = await openStore(dir);
@@ -134,35 +113,96 @@ test('kalıcı silme geri döndürülemez, çöpteki diğer öğe korunur', asyn
   await next.close();
 });
 
-test('yarıda kesilen silme açılışta tamamlanır', async (t) => {
-  for (const stage of ['marker', 'rewrite']) {
-    const { store, dir } = await setup(t);
-    const a = (await store.add(text('silinecek-yarım'))).item;
-    const b = (await store.add(text('kalan'))).item;
-    if (stage === 'rewrite') {
-      store.repo.rewrite = async () => { throw new Error('kesildi'); };
-      await assert.rejects(store.purge([a.id]), /kesildi/);
-    }
-    await store.close();
-    if (stage === 'marker') fs.writeFileSync(path.join(dir, '.git', 'purge.json'), JSON.stringify([a.id]));
-    const next = await openStore(dir);
-    assert.equal(next.get(a.id), null, stage);
-    assert.equal(contains(dir, 'silinecek-yarım'), false, stage);
-    assert.equal(fs.existsSync(path.join(dir, '.git', 'purge.json')), false);
-    assert.equal((await next.readContent(b.id)).toString(), 'kalan');
-    await next.close();
-  }
+test('yarıda kesilen işlemler açılışta toparlanır', async (t) => {
+  const { store, dir } = await setup(t);
+  const add = async (s) => (await store.add(text(s))).item;
+  const [purged, trashed, live] = [await add('silinecek-yarım'), await add('çöpe giden'), await add('kalan')];
+  const paths = Object.fromEntries([purged, trashed, live].map((i) => [i.id, store.contentPath(i.id)]));
+  const month = path.dirname(paths[live.id]);
+  const inTrash = (id) => path.join(dir, 'trash', path.basename(month), path.basename(paths[id]));
+  await store.close();
+  fs.rmSync(path.join(month, `${purged.id}.json`)); // silme: meta gitti, içerik kaldı
+  fs.writeFileSync(path.join(month, `${trashed.id}.json`), JSON.stringify({ ...trashed, deletedAt: 5 })); // çöpe atma: taşınmadı
+  fs.mkdirSync(path.dirname(inTrash(live.id)), { recursive: true });
+  fs.renameSync(paths[live.id], inTrash(live.id)); // geri yükleme ya da çöpe atma: meta yazılmadı
+
+  const next = await openStore(dir);
+  assert.equal(contains(dir, 'silinecek-yarım'), false);
+  assert.equal(fs.existsSync(inTrash(trashed.id)), true);
+  assert.equal((await next.readContent(trashed.id)).toString(), 'çöpe giden');
+  assert.equal(fs.readFileSync(paths[live.id], 'utf8'), 'kalan');
+  await next.close();
 });
 
-test('commit edilmemiş değişiklik açılışta commit edilir', async (t) => {
-  const { store, dir } = await setup(t);
-  const b = (await store.add(text('kalan'))).item;
+// 1.5 öncesi depo: çöpteki içerik yalnızca .git içindedir.
+function oldVault(dir, items) {
+  const gitdir = path.join(dir, '.git');
+  const object = (type, data) => {
+    const raw = Buffer.concat([Buffer.from(`${type} ${data.length}\0`), data]);
+    const oid = crypto.createHash('sha1').update(raw).digest('hex');
+    fs.mkdirSync(path.join(gitdir, 'objects', oid.slice(0, 2)), { recursive: true });
+    fs.writeFileSync(path.join(gitdir, 'objects', oid.slice(0, 2), oid.slice(2)), zlib.deflateSync(raw));
+    return oid;
+  };
+  const tree = (list) => object('tree', Buffer.concat(list.map(([mode, name, oid]) => Buffer.concat([Buffer.from(`${mode} ${name}\0`), Buffer.from(oid, 'hex')]))));
+  const month = path.join(dir, 'items', '2026-12');
+  fs.mkdirSync(month, { recursive: true });
+  const metas = items.map(({ body, onDisk, disk = body, meta = true, ...item }) => {
+    const contentOid = object('blob', Buffer.from(body));
+    const full = JSON.stringify({ type: 'text', createdAt: 1, lastUsedAt: 1, hash: item.id, size: body.length, ext: 'txt', title: body, text: body, source: {}, pinned: false, deletedAt: null, contentOid, ...item });
+    if (meta) fs.writeFileSync(path.join(month, `${item.id}.json`), full);
+    if (onDisk) fs.writeFileSync(path.join(month, `${item.id}.txt`), disk);
+    return ['100644', `${item.id}.json`, object('blob', Buffer.from(full))];
+  });
+  const root = tree([['40000', 'items', tree([['40000', '2026-12', tree(metas)]])]]);
+  const commit = object('commit', Buffer.from(`tree ${root}\n\nilk\n`));
+  fs.mkdirSync(path.join(gitdir, 'refs', 'heads'), { recursive: true });
+  fs.writeFileSync(path.join(gitdir, 'refs', 'heads', 'main'), `${commit}\n`);
+  return gitdir;
+}
+const oldId = (n) => `20261201T00000000${n}-abcdef`;
+
+test('eski git deposu kayıpsız taşınır ve sonra silinir', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cp-old-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const gitdir = oldVault(dir, [
+    { id: oldId(1), body: 'yaşayan', onDisk: true },
+    { id: oldId(2), body: 'çöpteki', deletedAt: 5 },
+    { id: oldId(3), body: 'bozulan', onDisk: true, disk: 'bozuk' },
+    { id: oldId(4), body: 'metası kayıp', onDisk: true, meta: false },
+    { id: oldId(5), body: 'silinmesi yarım', onDisk: true },
+  ]);
+  fs.writeFileSync(path.join(gitdir, 'purge.json'), JSON.stringify([oldId(5)]));
+  const store = await openStore(dir);
+  for (const [n, body] of [[1, 'yaşayan'], [2, 'çöpteki'], [3, 'bozulan'], [4, 'metası kayıp']]) {
+    assert.equal((await store.readContent(oldId(n))).toString(), body);
+  }
+  assert.equal(store.get(oldId(5)), null);
+  assert.equal(store.counts().trash, 1);
+  assert.equal(contains(dir, 'silinmesi yarım'), false);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['items', 'trash']);
+  await store.restore(oldId(2));
+  assert.equal(fs.readFileSync(store.contentPath(oldId(2)), 'utf8'), 'çöpteki');
   await store.close();
-  const meta = path.join(dir, 'items', `${b.id.slice(0, 4)}-${b.id.slice(4, 6)}`, `${b.id}.json`);
-  fs.writeFileSync(meta, JSON.stringify({ ...b, pinned: true }));
+});
+
+test('taşıma başarısızsa eski depo silinmez, uygulama yine açılır', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cp-old-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const gitdir = oldVault(dir, [{ id: oldId(1), body: 'yaşayan', onDisk: true }, { id: oldId(2), body: 'çöpteki', deletedAt: 5 }]);
+  fs.writeFileSync(path.join(dir, 'trash'), 'engel'); // çöp klasörü oluşturulamaz
+  const warned = new Promise((resolve) => { process.once('warning', resolve); });
+  const store = await openStore(dir);
+  await warned;
+  assert.equal((await store.readContent(oldId(1))).toString(), 'yaşayan');
+  assert.equal(fs.existsSync(gitdir), true);
+  await store.purge(oldId(1));
+  await store.close();
+  fs.rmSync(path.join(dir, 'trash'));
   const next = await openStore(dir);
-  assert.equal(next.get(b.id).pinned, true);
-  assert.match((await next.log())[0].message, /^kurtarma/);
+  assert.equal((await next.readContent(oldId(2))).toString(), 'çöpteki');
+  assert.equal(next.get(oldId(1)), null); // bu arada silinen geri gelmez
+  assert.equal(fs.existsSync(gitdir), false);
   await next.close();
 });
 
@@ -188,17 +228,10 @@ test('expired, toplu silme ve istatistik', async (t) => {
   assert.deepEqual(before.pinned, { items: 1, bytes: pinned.size });
   assert.equal(before.byType.text.items, 11);
   assert.equal(before.byType.image.items, 0);
-  assert.ok(before.totalBytes > before.gitBytes && before.gitBytes > 0);
+  assert.ok(before.totalBytes > before.bytes);
 
-  const head = (await store.log())[0].oid;
   assert.equal(await store.purge([]), 0);
-  assert.equal((await store.log())[0].oid, head);
-
-  const blob = path.join(dir, '.git', 'objects', pinned.contentOid.slice(0, 2), pinned.contentOid.slice(2));
-  const mtime = fs.statSync(blob).mtimeMs;
   assert.equal(await store.purge(ids), 11);
-  assert.equal((await store.log()).length, 1);
-  assert.equal(fs.statSync(blob).mtimeMs, mtime);
   assert.equal(contains(dir, 'toplu-5-son'), false);
   const after = await store.stats();
   assert.equal(after.items, 1);
@@ -229,17 +262,14 @@ test('eşzamanlı ekleme ve hatalı işlem', async (t) => {
   assert.equal(results.filter((r) => r.status === 'rejected').length, 1);
   assert.equal(store.counts().all, 26);
 
-  // commit başarısız olursa yarım kayıt kalmaz
-  const ref = path.join(dir, '.git', 'refs', 'heads', 'main');
-  const head = fs.readFileSync(ref);
+  // meta yazılamazsa yarım kayıt kalmaz
   const before = files(path.join(dir, 'items')).length;
-  fs.rmSync(ref);
-  fs.mkdirSync(path.join(ref, 'engel'), { recursive: true });
-  await assert.rejects(store.add(text('olmayacak')));
+  const { rename } = fs.promises;
+  fs.promises.rename = async (from, to) => { if (to.endsWith('.json')) throw new Error('dolu'); return rename(from, to); };
+  await assert.rejects(store.add(text('olmayacak')), /dolu/);
+  fs.promises.rename = rename;
   assert.equal(files(path.join(dir, 'items')).length, before);
   assert.equal(store.counts().all, 26);
-  fs.rmSync(ref, { recursive: true });
-  fs.writeFileSync(ref, head);
   await store.add(text('yine olur'));
   assert.equal(store.counts().all, 27);
 });

@@ -12,27 +12,34 @@
     { key: 'video', label: 'Video', icon: 'video' },
     { key: 'file', label: 'Dosya', icon: 'file' },
     { key: 'pinned', label: 'Sabitlenen', icon: 'pin' },
+    { key: 'gallery', label: 'Site Galerisi', icon: 'gallery' },
     { key: 'trash', label: 'Çöp', icon: 'trash' },
-    { key: 'history', label: 'Git geçmişi', icon: 'history', gap: true },
-    { key: 'settings', label: 'Ayarlar', icon: 'settings' },
-    { key: 'update', label: 'Güncelleme', icon: 'update' }
+    { key: 'update', label: 'Güncelleme', icon: 'update', bottom: true },
+    { key: 'settings', label: 'Ayarlar', icon: 'settings' }
   ];
   const TYPE_NAMES = { text: 'Metin', link: 'Bağlantı', image: 'Görsel', video: 'Video', file: 'Dosya' };
   const RETENTION = [[1, '1 gün'], [3, '3 gün'], [7, '7 gün'], [30, '30 gün'], [0, 'Süresiz']];
 
   const THEMES = [['system', 'Sistem'], ['light', 'Açık'], ['dark', 'Koyu'], ['neon', 'Neon Yeşil'], ['yilbasi', 'Yılbaşı'], ['sonbahar', 'Sonbahar']];
 
+  const CORNERS = [['theme', 'Temaya göre'], ['round', 'Yuvarlak'], ['square', 'Düz'], ['scoop', 'Kavis'], ['cut', 'Kesik'], ['step', 'Basamak'], ['leaf', 'Yaprak']];
+  const themeCorners = (theme) => ({ neon: 'cut', yilbasi: 'round', sonbahar: 'leaf' }[theme] || 'scoop');
+
   // Açık ve Koyu'yu ana süreç (nativeTheme) uygular; burada yalnızca özel temalar işaretlenir.
-  function applyTheme(theme) {
-    if (['neon', 'yilbasi', 'sonbahar'].includes(theme)) document.documentElement.dataset.theme = theme;
-    else delete document.documentElement.dataset.theme;
+  function applyTheme(theme, corners) {
+    const root = document.documentElement.dataset;
+    if (['neon', 'yilbasi', 'sonbahar'].includes(theme)) root.theme = theme;
+    else delete root.theme;
+    root.corners = CORNERS.some(([key]) => key === corners) && corners !== 'theme' ? corners : themeCorners(theme);
+    window.leaves.set(theme === 'sonbahar');
   }
-  applyTheme(new URLSearchParams(location.search).get('theme'));
+  const query = new URLSearchParams(location.search);
+  applyTheme(query.get('theme'), query.get('corners'));
 
   const state = {
     section: 'all', query: '', items: [], total: 0,
     selected: null, detailItem: null, detailSig: '',
-    loadingMore: false, logLimit: 100, paused: false,
+    loadingMore: false, paused: false,
     storage: null, stripDismissed: false, shortenNote: ''
   };
   let generation = 0;
@@ -41,7 +48,7 @@
 
   const $ = (id) => document.getElementById(id);
   const nav = $('nav'), content = $('content'), scroller = $('scroller'), search = $('search');
-  const detail = $('detail'), dialog = $('confirm'), cleanupDialog = $('cleanup'), captureBtn = $('capture');
+  const detail = $('detail'), dialog = $('confirm'), cleanupDialog = $('cleanup'), viewer = $('viewer');
 
   // ---------- yardımcılar ----------
 
@@ -175,7 +182,7 @@
   }
 
   function openDialog(node) {
-    if (dialog.open || cleanupDialog.open) return null;
+    if (dialog.open || cleanupDialog.open) return null; // kayıtlı sayfa açıkken onay sorulabilir
     node.returnValue = '';
     node.showModal();
     return new Promise((resolve) => {
@@ -205,13 +212,13 @@
 
   async function purgeItem(item) {
     const ok = await confirmDanger('Kalıcı olarak silinsin mi?',
-      'Bu öğe git geçmişinden de silinecek. Bu işlem geri alınamaz.', 'Kalıcı sil');
+      'Bu öğe bilgisayarınızdan silinecek. Bu işlem geri alınamaz.', 'Kalıcı sil');
     if (ok) await run(() => api.purge([item.id]), 'Kalıcı olarak silindi', 'Silinemedi');
   }
 
   async function emptyTrash() {
     const ok = await confirmDanger('Çöp boşaltılsın mı?',
-      'Çöpteki tüm öğeler git geçmişinden de silinecek. Bu işlem geri alınamaz.', 'Çöpü boşalt');
+      'Çöpteki tüm öğeler bilgisayarınızdan silinecek. Bu işlem geri alınamaz.', 'Çöpü boşalt');
     if (ok) await run(() => api.purge('trash'), 'Çöp boşaltıldı', 'Çöp boşaltılamadı');
   }
 
@@ -314,7 +321,7 @@
 
   function buildNav() {
     for (const s of SECTIONS) {
-      const node = el('button', { type: 'button', class: s.gap ? 'nav-item nav-gap' : 'nav-item', onclick: () => setSection(s.key) },
+      const node = el('button', { type: 'button', class: s.bottom ? 'nav-item nav-bottom' : 'nav-item', onclick: () => setSection(s.key) },
         icon(s.icon), el('span', { text: s.label }), el('span', { class: 'count' }));
       node.dataset.key = s.key;
       nav.append(node);
@@ -326,35 +333,36 @@
       const counts = await api.counts();
       for (const node of nav.children) {
         const value = counts[node.dataset.key];
-        node.querySelector('.count').textContent = value === undefined ? '' : formatCount(value);
+        if (value === undefined) continue; // Güncelleme ve Ayarlar kendi rozetini gösterir
+        node.querySelector('.count').textContent = formatCount(value);
       }
       $('empty-trash').disabled = !counts.trash;
     } catch (err) { fail('Sayılar alınamadı', err); }
   }
 
-  function renderCapture() {
-    captureBtn.setAttribute('aria-pressed', String(state.paused));
-    captureBtn.title = state.paused ? 'Kaydı sürdür' : 'Kaydı duraklat';
-    captureBtn.replaceChildren(icon(state.paused ? 'pause' : 'record'), state.paused ? 'Duraklatıldı' : 'Kaydediliyor');
+  function renderPaused() {
+    // Kayıt durdurulduysa unutulmasın: Ayarlar'ın yanında görünür.
+    const node = [...nav.children].find((n) => n.dataset.key === 'settings');
+    node.querySelector('.count').replaceChildren(...(state.paused ? [el('span', { class: 'pill warn', text: 'Duraklatıldı' })] : []));
   }
 
   async function refreshPaused() {
     try {
       state.paused = !!(await api.getSettings()).paused;
-      renderCapture();
+      renderPaused();
     } catch (err) { fail('Ayarlar okunamadı', err); }
   }
 
   function setSection(key) {
     state.section = key;
-    state.logLimit = 100;
     closeDetail();
     for (const node of nav.children) {
       if (node.dataset.key === key) node.setAttribute('aria-current', 'page');
       else node.removeAttribute('aria-current');
     }
     $('heading').textContent = SECTIONS.find((s) => s.key === key).label;
-    $('searchbox').hidden = !isListSection();
+    $('searchbox').hidden = !isListSection() && key !== 'gallery';
+    $('open-gallery').hidden = key !== 'gallery';
     $('empty-trash').hidden = key !== 'trash';
     content.replaceChildren();
     cards.clear();
@@ -365,11 +373,11 @@
   }
 
   function isListSection() {
-    return !['history', 'settings', 'update'].includes(state.section);
+    return !['gallery', 'settings', 'update'].includes(state.section);
   }
 
   function loadView() {
-    if (state.section === 'history') return loadHistory();
+    if (state.section === 'gallery') return loadGallery();
     if (state.section === 'settings') return loadSettings();
     if (state.section === 'update') return loadUpdate();
     return loadItems(false);
@@ -681,8 +689,6 @@
     if (node) node.focus();
   }
 
-  // ---------- git geçmişi ----------
-
   // ---------- güncelleme ----------
 
   // Sürüm notları HTML gelebilir; belgeye hiç eklemeden yalnızca metnini alırız.
@@ -692,6 +698,8 @@
     for (const block of doc.querySelectorAll('li, p, h1, h2, h3')) block.append('\n');
     return doc.body.textContent.replace(/\n\s*\n+/g, '\n').trim();
   }
+
+  const versionLabel = (v) => v + (/^1\.5\./.test(v) ? ' LTS' : ''); // uzun süre desteklenen, kararlı seri
 
   async function refreshUpdate() {
     try {
@@ -712,13 +720,13 @@
       await pointerReleased();
       if (mine !== generation) return;
       const texts = {
-        unsupported: ['CopyPaste ' + u.current, 'Otomatik güncelleme yalnızca kurulum dosyasıyla kurulan sürümde çalışır.'],
-        idle: ['CopyPaste ' + u.current, 'Yeni sürüm olup olmadığını denetleyebilirsiniz.'],
+        unsupported: ['CopyPaste ' + versionLabel(u.current), 'Otomatik güncelleme yalnızca kurulum dosyasıyla kurulan sürümde çalışır.'],
+        idle: ['CopyPaste ' + versionLabel(u.current), 'Yeni sürüm olup olmadığını denetleyebilirsiniz.'],
         checking: ['Denetleniyor…', 'Yeni sürüm aranıyor.'],
-        none: ['Güncelsiniz' + (u.currentReleasedAt ? ' · ' + stampDate(u.currentReleasedAt) : ''), 'En son sürümü kullanıyorsunuz: CopyPaste ' + u.current],
-        available: ['CopyPaste ' + u.version + ' hazır', 'Şu anki sürümünüz ' + u.current + '. Geçmişiniz ve ayarlarınız korunur.'],
-        downloading: ['CopyPaste ' + u.version + ' indiriliyor', '%' + u.percent + ' tamamlandı. Uygulamayı kullanmaya devam edebilirsiniz.'],
-        ready: ['CopyPaste ' + u.version + ' kurulmaya hazır', 'Uygulama kapanır, güncellenir ve yeniden açılır.'],
+        none: ['Güncelsiniz' + (u.currentReleasedAt ? ' · ' + stampDate(u.currentReleasedAt) : ''), 'En son sürümü kullanıyorsunuz: CopyPaste ' + versionLabel(u.current)],
+        available: ['CopyPaste ' + versionLabel(u.version) + ' hazır', 'Şu anki sürümünüz ' + u.current + '. Geçmişiniz ve ayarlarınız korunur.'],
+        downloading: ['CopyPaste ' + versionLabel(u.version) + ' indiriliyor', '%' + u.percent + ' tamamlandı. Uygulamayı kullanmaya devam edebilirsiniz.'],
+        ready: ['CopyPaste ' + versionLabel(u.version) + ' kurulmaya hazır', 'Uygulama kapanır, güncellenir ve yeniden açılır.'],
         error: ['Güncelleme yapılamadı', u.error]
       };
       const [title, text] = texts[u.status];
@@ -760,30 +768,64 @@
     }
   }
 
-  async function loadHistory() {
+  // ---------- Site Galerisi ----------
+
+  const MONTH = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric' });
+
+  async function loadGallery() {
     const mine = ++generation;
     try {
-      const [entries, stats] = await Promise.all([api.log({ limit: state.logLimit }), api.stats()]);
+      const pages = await api.pages({ query: state.query });
+      await pointerReleased();
       if (mine !== generation) return;
       const top = scroller.scrollTop;
-      const list = el('ol', { class: 'timeline' }, ...entries.map((c) => {
-        const ms = c.timestamp < 1e12 ? c.timestamp * 1000 : c.timestamp;
-        return el('li', null,
-          el('div', { class: 'msg', text: c.message.trim() }),
-          el('div', { class: 'muted' }, el('code', { text: c.oid.slice(0, 7) }), ' · ' + formatDate(ms)));
-      }));
-      const stat = (value, label) => el('div', null, el('b', { text: value }), el('span', { class: 'muted', text: label }));
-      content.replaceChildren(el('div', { class: 'panel' },
-        el('section', { class: 'box' }, el('div', { class: 'stats' },
-          stat(formatCount(stats.items), 'öğe'),
-          stat(formatSize(stats.bytes), 'içerik'),
-          stat(formatSize(stats.gitBytes), 'git deposu'))),
-        entries.length ? list : el('div', { class: 'empty' }, icon('history'), el('strong', { text: 'Henüz commit yok' }), el('p', { text: 'İlk kopyalamanızla geçmiş oluşmaya başlar.' })),
-        entries.length >= state.logLimit && button('Daha eskileri göster', null, () => { state.logLimit += 100; loadHistory(); })));
+      const focused = document.activeElement && document.activeElement.dataset.page;
+      const nodes = [];
+      let label = null, grid = null;
+      for (const page of pages) {
+        const month = MONTH.format(page.savedAt);
+        if (month !== label) {
+          label = month;
+          grid = el('div', { class: 'grid pages' });
+          nodes.push(el('h2', { class: 'day', text: month }), grid);
+        }
+        grid.append(pageCard(page));
+      }
+      const [title, text, iconName] = state.query ? ['Sonuç bulunamadı', 'Farklı bir arama deneyin.', 'search']
+        : ['Henüz kayıtlı sayfa yok', 'Chrome\'da sayfaya sağ tıklayıp "Sayfayı Site Galerisi\'ne kaydet" deyin. Kaydettiğiniz sayfa, site kapansa da burada kalır.', 'gallery'];
+      content.replaceChildren(...(nodes.length ? nodes : [el('div', { class: 'empty' }, icon(iconName), el('strong', { text: title }), el('p', { text }))]));
       scroller.scrollTop = top;
+      if (focused) [...content.querySelectorAll('.page')].find((n) => n.dataset.page === focused)?.focus({ preventScroll: true });
     } catch (err) {
-      if (mine === generation) fail('Git geçmişi alınamadı', err);
+      if (mine === generation) fail('Site Galerisi açılamadı', err);
     }
+  }
+
+  function pageCard(page) {
+    const node = el('button', { type: 'button', class: 'card page', title: page.title, onclick: () => viewPage(page) },
+      el('span', { class: 'card-body media' }, page.preview
+        ? el('img', { src: page.mockUrl || 'clip://preview/' + page.id, alt: '', loading: 'lazy' })
+        : el('span', { class: 'placeholder' }, icon('gallery'), 'Önizleme yok')),
+      el('span', { class: 'page-title', text: page.title }),
+      el('span', { class: 'card-foot' }, el('span', { class: 'src', text: hostOf(page.url) }), el('time', { text: stampDate(page.savedAt) })));
+    node.dataset.page = page.id;
+    return node;
+  }
+
+  function viewPage(page) {
+    $('viewer-title').textContent = page.title;
+    $('viewer-info').textContent = hostOf(page.url) + ' · ' + stampDate(page.savedAt) + ' · ' + formatSize(page.size);
+    $('viewer-page').src = page.mockPage || 'clip://page/' + page.id;
+    $('viewer-actions').replaceChildren(
+      button('Tarayıcıda aç', 'external', () => run(() => api.openPage(page.id), null, 'Sayfa açılamadı'), { class: 'btn primary', title: 'Kayıtlı .html dosyasını açar; site silinmiş olsa da çalışır' }),
+      button('Klasöre git', 'folder', () => run(() => api.revealPage(page.id), null, 'Klasör açılamadı')),
+      button('Asıl siteye git', 'link', () => openLink(page.url)),
+      button('Sil', 'trash', async () => {
+        const ok = await confirmDanger('Bu sayfa silinsin mi?', '"' + page.title + '" Site Galerisi\'nden kaldırılıp Geri Dönüşüm Kutusu\'na taşınacak.', 'Sil');
+        if (ok && await run(() => api.removePage(page.id), 'Sayfa silindi', 'Silinemedi')) viewer.close();
+      }, { class: 'btn danger' }),
+      iconButton('Kapat', 'close', () => viewer.close()));
+    viewer.showModal();
   }
 
   // ---------- ayarlar ----------
@@ -911,8 +953,7 @@
         el('th', { scope: 'col', class: 'num', text: 'Boyut' }),
         el('th', { scope: 'col', text: 'Toplamdaki pay' }))),
       el('tbody', null,
-        ...rows.map(([name, g]) => row(name, formatCount(g.items), g.bytes)),
-        row('Git geçmişi', '–', s.gitBytes)));
+        ...rows.map(([name, g]) => row(name, formatCount(g.items), g.bytes))));
   }
 
   function retentionControl(days) {
@@ -960,6 +1001,7 @@
       meter(s.totalBytes, s.limitBytes, 'Depolama kullanımı', s.over ? 'over' : ''),
       breakdown(s),
       el('p', { class: 'muted', text: 'Sabitlenen ' + formatCount(pinned.items) + ' öğe (' + formatSize(pinned.bytes) + ') temizlikten etkilenmez.' }),
+      s.gallery && s.gallery.items > 0 && el('p', { class: 'muted', text: 'Site Galerisi: ' + formatCount(s.gallery.items) + ' sayfa (' + formatSize(s.gallery.bytes) + '). Sınıra sayılmaz, otomatik temizlik ona dokunmaz.' }),
       el('h3', { text: 'Otomatik temizlik' }),
       retentionControl(settings.retentionDays),
       state.shortenNote && el('p', { class: 'note', role: 'status', text: state.shortenNote }),
@@ -967,7 +1009,7 @@
       el('div', { class: 'schedule' },
         when('Sonraki temizlik', s.nextCleanupAt ? plainTime(s.nextCleanupAt) : 'Yok (süresiz saklama)'),
         when('Son temizlik', s.lastCleanupAt ? plainTime(s.lastCleanupAt) : 'Henüz yapılmadı')),
-      el('p', { class: 'muted', text: 'Bilgisayar o saatte kapalıysa temizlik açılışta yapılır. Silinenler git geçmişinden de kaldırılır.' }),
+      el('p', { class: 'muted', text: 'Bilgisayar o saatte kapalıysa temizlik açılışta yapılır.' }),
       field('Depolama uyarı sınırı (GB)', limit),
       el('div', { class: 'row end' }, button('Şimdi temizle', 'trash', cleanNow, { class: 'btn danger', id: 'clean-now' })));
   }
@@ -990,7 +1032,7 @@
       state.storage = storage;
       renderStrip();
       const top = scroller.scrollTop;
-      applyTheme(settings.theme);
+      applyTheme(settings.theme, settings.corners);
       const checkbox = (key) => el('input', { type: 'checkbox', class: 'switch', role: 'switch', checked: !!settings[key], id: 'set-' + key,
         onchange: (e) => saveSettings({ [key]: e.target.checked }) });
       const size = commitInput({ type: 'number', min: 1, max: 1000, step: 1, value: String(settings.maxItemMB), id: 'set-maxItemMB' }, (input) => {
@@ -1010,8 +1052,14 @@
             el('legend', { text: 'Tema' }),
             ...THEMES.map(([key, name]) => el('label', { class: 'theme' },
               el('input', { type: 'radio', name: 'theme', id: 'theme-' + key, checked: (settings.theme || 'system') === key,
-                onchange: () => { applyTheme(key); saveSettings({ theme: key }, 'Tema: ' + name); } }),
-              el('span', { class: 'swatch swatch-' + key }, el('i')), name)))),
+                onchange: () => { applyTheme(key, settings.corners); saveSettings({ theme: key }, 'Tema: ' + name); } }),
+              el('span', { class: 'swatch swatch-' + key }, el('i')), name))),
+          el('fieldset', { class: 'themes corners' },
+            el('legend', { text: 'Kart köşeleri' }),
+            ...CORNERS.map(([key, name]) => el('label', { class: 'theme' },
+              el('input', { type: 'radio', name: 'corners', id: 'corners-' + key, checked: (settings.corners || 'theme') === key,
+                onchange: () => { applyTheme(settings.theme, key); saveSettings({ corners: key }, 'Kart köşeleri: ' + name); } }),
+              el('span', { class: 'shape shape-' + (key === 'theme' ? themeCorners(settings.theme) : key) }, el('i'), el('i')), name)))),
         el('section', { class: 'box' },
           el('h2', { text: 'Genel' }),
           field('Kaydı duraklat', checkbox('paused')),
@@ -1069,8 +1117,8 @@
       if (isListSection()) {
         loadItems(true);
         refreshDetail();
-      } else if (state.section === 'history') {
-        loadHistory();
+      } else if (state.section === 'gallery') {
+        loadGallery();
       } else if (state.section === 'update') {
         loadUpdate();
       } else if (!editingSettings()) {
@@ -1114,13 +1162,13 @@
   }
 
   document.addEventListener('keydown', (e) => {
-    if (dialog.open || cleanupDialog.open || e.defaultPrevented || e.isComposing) return;
+    if (dialog.open || cleanupDialog.open || viewer.open || e.defaultPrevented || e.isComposing) return;
     const target = e.target;
     const typing = target.matches('input:not([type="checkbox"]):not([type="radio"]), textarea');
 
     if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') || (e.key === '/' && !typing)) {
       e.preventDefault();
-      if (!isListSection()) setSection('all');
+      if ($('searchbox').hidden) setSection('all');
       search.focus();
       search.select();
       return;
@@ -1175,7 +1223,7 @@
     state.query = search.value.trim();
     state.selected = null;
     closeDetail();
-    return loadItems(false);
+    return loadView();
   }
   search.addEventListener('input', () => {
     clearTimeout(searchTimer);
@@ -1185,8 +1233,9 @@
   scroller.addEventListener('scroll', maybeLoadMore, { passive: true });
   window.addEventListener('resize', maybeLoadMore);
   $('empty-trash').addEventListener('click', emptyTrash);
+  $('open-gallery').addEventListener('click', () => run(() => api.openGalleryFolder(), null, 'Klasör açılamadı'));
+  viewer.addEventListener('close', () => { $('viewer-page').src = 'about:blank'; });
   $('cleanup-days').addEventListener('change', updatePreview);
-  captureBtn.addEventListener('click', () => saveSettings({ paused: !state.paused }, state.paused ? 'Kayıt sürdürülüyor' : 'Kayıt duraklatıldı'));
 
   // Göreli zamanlar güncel kalsın.
   setInterval(() => {
@@ -1198,7 +1247,7 @@
   setInterval(refreshStorage, 600000);
 
   buildNav();
-  renderCapture();
+  renderPaused();
   setSection('all');
   refreshCounts();
   refreshPaused();

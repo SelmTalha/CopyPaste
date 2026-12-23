@@ -3,7 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
-const { createRepo, atomicWrite, readOrNull, names, removeAll, blobOid } = require('./git');
+const { blobOid, atomicWrite, readOrNull, names, moveFile, removeAll, dirBytes } = require('./files');
+const { migrateFromGit } = require('./migrate');
 
 const fsp = fs.promises;
 const ID = /^[0-9]{8}T[0-9]{9}-[0-9a-f]{6}$/;
@@ -42,22 +43,16 @@ function parseMeta(data, id) {
   }
 }
 
-async function dirBytes(dir) {
-  const list = await fsp.readdir(dir, { withFileTypes: true }).catch(() => []);
-  const sizes = await Promise.all(list.map((e) => {
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) return dirBytes(full);
-    return fsp.lstat(full).then((s) => s.size, () => 0);
-  }));
-  return sizes.reduce((a, b) => a + b, 0);
-}
+// Öğenin içerik dosyaları: [canlı yol, çöpteki yol, özet]
+const trashRel = (rel) => rel.replace(/^items/, 'trash');
+const parts = (item) => [[contentRel(item), item.contentOid], [htmlRel(item.id), item.htmlOid]]
+  .filter(([, oid]) => oid).map(([rel, oid]) => [rel, trashRel(rel), oid]);
 
 class Store extends EventEmitter {
   constructor(dir, { maxItemBytes = 200 * 1024 * 1024 } = {}) {
     super();
     this.dir = path.resolve(dir);
     this.maxItemBytes = maxItemBytes;
-    this.repo = createRepo(this.dir);
     this.items = new Map();
     this.haystacks = new WeakMap();
     this.tail = Promise.resolve();
@@ -91,115 +86,77 @@ class Store extends EventEmitter {
     try { this.emit('change', { reason, id }); } catch (err) { process.emitWarning(err); }
   }
 
-  // changes: [göreli yol, Buffer | null (sil)]. Hata olursa ağaç ve dosyalar eski haline döner.
-  async _apply(changes, message) {
-    const { repo } = this;
-    const done = [];
+  // Önce içerik, en son meta yazılır: metası olmayan dosya yarım kalmış eklemedir.
+  async _save(item, files = []) {
     this.version++;
     try {
-      for (const [rel, data] of changes) {
-        const oid = data && await repo.writeBlob(data);
-        done.push([rel, repo.get(rel)]);
-        if (data) await atomicWrite(this._abs(rel), data);
-        else await fsp.rm(this._abs(rel), { force: true });
-        repo.set(rel, oid);
-      }
-      await repo.commit(message);
+      for (const [rel, data] of files) await atomicWrite(this._abs(rel), data);
+      await atomicWrite(this._abs(metaRel(item.id)), metaBytes(item));
     } catch (err) {
-      for (const [rel, oid] of done.reverse()) {
-        repo.set(rel, oid);
-        try {
-          if (oid) await atomicWrite(this._abs(rel), await repo.readBlob(oid));
-          else await fsp.rm(this._abs(rel), { force: true });
-        } catch (undo) { process.emitWarning(undo); }
+      await removeAll(files.map(([rel]) => this._abs(rel))).catch((undo) => process.emitWarning(undo));
+      throw err;
+    }
+    this.items.set(item.id, item);
+  }
+
+  // Dosyaları çöp klasörüne ya da geri taşır; meta yazılamazsa yerlerine koyar.
+  async _move(item) {
+    const moved = [];
+    this.version++;
+    try {
+      for (const [live, trashed] of parts(item)) {
+        const [from, to] = (item.deletedAt ? [live, trashed] : [trashed, live]).map((rel) => this._abs(rel));
+        if (!fs.existsSync(from)) continue;
+        await moveFile(from, to);
+        moved.push([to, from]);
       }
+      await this._save(item);
+    } catch (err) {
+      for (const [from, to] of moved) await moveFile(from, to).catch((undo) => process.emitWarning(undo));
       throw err;
     }
   }
 
-  async _save(item, verb, extra = []) {
-    await this._apply([...extra, [metaRel(item.id), metaBytes(item)]], `${verb}: ${LABEL[item.type]} ${item.id}`);
-    this.items.set(item.id, item);
-  }
-
   async _open() {
     await fsp.mkdir(this._abs('items'), { recursive: true });
-    await this.repo.open();
-    await this._sweepTemp();
-    const pending = await this._pendingPurge();
-    await this._recover(new Set(pending));
-    if (pending.length) await this._purge(pending).catch((err) => process.emitWarning(err));
-    await this.repo.writeIndex();
+    await migrateFromGit(this.dir, {
+      validId: (id) => ID.test(id), idOf, parseMeta, parts, isMeta: (rel) => rel === metaRel(idOf(rel)),
+    }).catch((err) => process.emitWarning(err)); // eski depo yerinde kalır, sonraki açılışta yeniden denenir
+    await this._recover();
     return this;
   }
 
-  async _pendingPurge() {
-    const data = await readOrNull(path.join(this.repo.gitdir, 'purge.json'));
-    try {
-      return data ? JSON.parse(data).filter((id) => ID.test(id)) : [];
-    } catch {
-      return [];
-    }
-  }
-
-  async _sweepTemp() {
-    const { gitdir } = this.repo;
-    for (const root of [this._abs('items'), path.join(gitdir, 'objects'), path.join(gitdir, 'refs', 'heads')]) {
-      for (const name of await fsp.readdir(root, { recursive: true }).catch(() => [])) {
-        if (/\.tmp-[0-9a-f]{8}$/.test(name)) await fsp.rm(path.join(root, name), { force: true });
-      }
-    }
-  }
-
-  async _recover(purging) {
-    const { repo } = this;
-    let dirty = false;
-    const track = (rel, oid) => {
-      if (repo.get(rel) !== oid) { repo.set(rel, oid); dirty = true; }
-    };
+  async _recover() {
     const onDisk = new Map(); // id -> [göreli yol]
-    const ids = new Set();
-    for (const month of await names(this._abs('items'))) {
-      for (const name of await names(this._abs(`items/${month}`))) {
-        const id = idOf(name);
-        if (!ID.test(id) || folder(id) !== `items/${month}`) continue;
-        if (!onDisk.has(id)) onDisk.set(id, []);
-        onDisk.get(id).push(`items/${month}/${name}`);
-        ids.add(id);
-      }
-    }
-    for (const [rel] of repo.entries()) if (ID.test(idOf(rel))) ids.add(idOf(rel));
-
-    for (const id of ids) {
-      if (purging.has(id)) continue;
-      const rel = metaRel(id);
-      let data = await readOrNull(this._abs(rel));
-      let item = data && parseMeta(data, id);
-      if (!item && repo.get(rel)) {
-        data = await repo.readBlob(repo.get(rel));
-        item = parseMeta(data, id);
-        if (item) await atomicWrite(this._abs(rel), data);
-      }
-      if (!item) {
-        // Metası hiç yazılamamış yarım ekleme: sahipsiz dosyalar silinir.
-        if (!data) for (const file of onDisk.get(id) ?? []) await fsp.rm(this._abs(file), { force: true });
-        continue;
-      }
-      if (repo.get(rel) !== blobOid(data)) track(rel, await repo.writeBlob(data));
-      this.items.set(id, item);
-      this.clock = Math.max(this.clock, item.lastUsedAt || 0);
-
-      for (const [file, oid] of [[contentRel(item), item.contentOid], [htmlRel(id), item.htmlOid]]) {
-        if (item.deletedAt) {
-          await fsp.rm(this._abs(file), { force: true });
-          track(file, null);
-        } else if (oid && repo.get(file) !== oid) {
-          const bytes = await readOrNull(this._abs(file));
-          if (bytes && blobOid(bytes) === oid) track(file, await repo.writeBlob(bytes));
+    for (const top of ['items', 'trash']) {
+      for (const month of await names(this._abs(top))) {
+        for (const name of await names(this._abs(`${top}/${month}`))) {
+          const rel = `${top}/${month}/${name}`;
+          if (/\.tmp-[0-9a-f]{8}$/.test(name)) { await fsp.rm(this._abs(rel), { force: true }); continue; }
+          const id = idOf(name);
+          if (!ID.test(id) || folder(id) !== `items/${month}`) continue;
+          if (!onDisk.has(id)) onDisk.set(id, []);
+          onDisk.get(id).push(rel);
         }
       }
     }
-    if (dirty) await repo.commit('kurtarma: yarım kalan değişiklikler');
+    for (const [id, files] of onDisk) {
+      const data = await readOrNull(this._abs(metaRel(id)));
+      if (!data) { // yarım kalmış ekleme ya da silme
+        await removeAll(files.map((rel) => this._abs(rel)));
+        continue;
+      }
+      const item = parseMeta(data, id);
+      if (!item) continue;
+      this.items.set(id, item);
+      this.clock = Math.max(this.clock, item.lastUsedAt || 0);
+      for (const [live, trashed] of parts(item)) { // yarım kalmış taşıma
+        const [from, to] = item.deletedAt ? [live, trashed] : [trashed, live];
+        if (!files.includes(from)) continue;
+        if (files.includes(to)) await fsp.rm(this._abs(from), { force: true });
+        else await moveFile(this._abs(from), this._abs(to));
+      }
+    }
   }
 
   add(input) { return this._queue(() => this._add(input)); }
@@ -243,7 +200,7 @@ class Store extends EventEmitter {
     const same = [...this.items.values()].find((i) => !i.deletedAt && i.hash === hash);
     if (same) {
       const item = { ...same, lastUsedAt: now, source: { ...source, ...pickSource(same.source) } };
-      await this._save(item, 'yinele');
+      await this._save(item);
       this._changed('add', item.id);
       return { item: structuredClone(item), duplicate: true };
     }
@@ -267,7 +224,7 @@ class Store extends EventEmitter {
     const files = [];
     if (content) files.push([contentRel(item), content]);
     if (htmlData) files.push([htmlRel(id), htmlData]);
-    await this._save(item, 'ekle', files);
+    await this._save(item, files);
     this._changed('add', id);
     return { item: structuredClone(item), duplicate: false };
   }
@@ -339,33 +296,29 @@ class Store extends EventEmitter {
   _read(id, key, relOf) {
     return this._queue(async () => {
       const item = this.items.get(id);
-      const oid = item?.[key];
-      if (!oid) return null;
-      if (item.deletedAt) return this.repo.readBlob(oid);
-      const file = this._abs(relOf(item));
-      const data = await readOrNull(file);
-      if (data && blobOid(data) === oid) return data;
-      const original = await this.repo.readBlob(oid);
-      await atomicWrite(file, original);
-      return original;
+      if (!item?.[key]) return null;
+      const rel = relOf(item);
+      const data = await readOrNull(this._abs(item.deletedAt ? trashRel(rel) : rel));
+      if (!data) throw new Error('Öğenin dosyası bulunamadı');
+      return data;
     });
   }
 
-  _update(id, verb, reason, patch) {
+  _update(id, reason, patch) {
     return this._queue(async () => {
       const item = { ...this._require(id), ...patch() };
-      await this._save(item, verb);
+      await this._save(item);
       this._changed(reason, id);
       return structuredClone(item);
     });
   }
 
   setPinned(id, pinned) {
-    return this._update(id, pinned ? 'sabitle' : 'sabitlemeyi kaldır', 'pin', () => ({ pinned: Boolean(pinned) }));
+    return this._update(id, 'pin', () => ({ pinned: Boolean(pinned) }));
   }
 
   touch(id) {
-    return this._update(id, 'kullan', 'touch', () => ({ lastUsedAt: this._now() }));
+    return this._update(id, 'touch', () => ({ lastUsedAt: this._now() }));
   }
 
   trash(id) {
@@ -373,13 +326,7 @@ class Store extends EventEmitter {
       const old = this._require(id);
       if (old.deletedAt) return structuredClone(old);
       const item = { ...old, deletedAt: Date.now() };
-      // Meta önce yazılır: yarıda kalırsa açılışta silme tamamlanır.
-      await this._apply([
-        [metaRel(id), metaBytes(item)],
-        [contentRel(item), null],
-        [htmlRel(id), null],
-      ], `çöpe at: ${LABEL[item.type]} ${id}`);
-      this.items.set(id, item);
+      await this._move(item);
       this._changed('trash', id);
       return structuredClone(item);
     });
@@ -390,10 +337,7 @@ class Store extends EventEmitter {
       const old = this._require(id);
       if (!old.deletedAt) return structuredClone(old);
       const item = { ...old, deletedAt: null };
-      const files = [];
-      if (item.contentOid) files.push([contentRel(item), await this.repo.readBlob(item.contentOid)]);
-      if (item.htmlOid) files.push([htmlRel(id), await this.repo.readBlob(item.htmlOid)]);
-      await this._save(item, 'geri yükle', files);
+      await this._move(item);
       this._changed('restore', id);
       return structuredClone(item);
     });
@@ -405,34 +349,32 @@ class Store extends EventEmitter {
         ? [...this.items.values()].filter((i) => i.deletedAt).map((i) => i.id)
         : [...new Set([ids].flat())].filter((id) => this.items.has(id));
       if (!wanted.length) return 0;
-      // Silmeden önce yazılır; yarıda kalan bir önceki silmenin kimlikleri de korunur.
-      const marked = [...new Set([...await this._pendingPurge(), ...wanted])];
-      await atomicWrite(path.join(this.repo.gitdir, 'purge.json'), JSON.stringify(marked));
-      await this._purge(marked);
+      await this._purge(wanted);
       this._changed('purge', wanted.length === 1 ? wanted[0] : null);
       return wanted.length;
     });
   }
 
-  // Tek commit, tek temizlik. Tekrar çalıştırılabilir: yarıda kalırsa açılışta purge.json'dan tamamlanır.
+  // Önce metalar silinir: yarıda kalırsa sahipsiz kalan dosyaları sonraki açılış temizler.
   async _purge(ids) {
     this.version++;
     const gone = new Set(ids);
-    for (const dir of new Set(ids.map(folder))) {
-      const doomed = (await names(this._abs(dir))).filter((name) => gone.has(idOf(name)));
-      await removeAll(doomed.map((name) => this._abs(`${dir}/${name}`)));
+    const legacy = this._abs('.git'); // geçiş tamamlanamadıysa silinenler oradan geri gelmesin
+    if (fs.existsSync(legacy)) {
+      const list = path.join(legacy, 'purge.json');
+      let old = [];
+      try { old = JSON.parse(await readOrNull(list) || '[]'); } catch { /* bozuk liste */ }
+      await atomicWrite(list, JSON.stringify([...new Set([...old, ...gone])]));
     }
+    await removeAll(ids.map((id) => this._abs(metaRel(id))));
     for (const id of gone) this.items.delete(id);
-    for (const [rel] of this.repo.entries()) if (gone.has(idOf(rel))) this.repo.set(rel, null);
-    const keep = [...this.items.values()].filter((i) => i.deletedAt)
-      .flatMap((i) => [i.contentOid, i.htmlOid]).filter(Boolean);
-    await this.repo.rewrite(`kalıcı sil: ${gone.size} öğe`, keep);
-    await fsp.rm(path.join(this.repo.gitdir, 'purge.json'), { force: true });
+    for (const dir of new Set(ids.map(folder))) {
+      for (const at of [dir, trashRel(dir)]) {
+        const doomed = (await names(this._abs(at))).filter((name) => gone.has(idOf(name)));
+        await removeAll(doomed.map((name) => this._abs(`${at}/${name}`)));
+      }
+    }
     this.version++;
-  }
-
-  log({ limit = 100 } = {}) {
-    return this._queue(() => this.repo.log(limit));
   }
 
   // Kuyruğu bekletmez; disk boyutu bir sonraki yazmaya kadar önbellekten gelir.
@@ -440,10 +382,10 @@ class Store extends EventEmitter {
     await this.tail;
     const { version } = this;
     if (this.sizes?.version !== version) {
-      const [gitBytes, itemBytes] = await Promise.all([dirBytes(this.repo.gitdir), dirBytes(this._abs('items'))]);
-      this.sizes = { version, gitBytes, totalBytes: gitBytes + itemBytes };
+      const sizes = await Promise.all(['items', 'trash'].map((name) => dirBytes(this._abs(name))));
+      this.sizes = { version, totalBytes: sizes[0] + sizes[1] };
     }
-    const { gitBytes, totalBytes } = this.sizes;
+    const { totalBytes } = this.sizes;
     const live = tally();
     const trash = tally();
     const pinned = tally();
@@ -455,14 +397,12 @@ class Store extends EventEmitter {
       count(byType[item.type], bytes);
       if (item.pinned) count(pinned, bytes);
     }
-    return { ...live, gitBytes, totalBytes, byType, trash, pinned };
+    return { ...live, totalBytes, byType, trash, pinned };
   }
 
   close() {
-    if (this.closed) return this.tail;
-    const done = this._queue(() => this.repo.writeIndex());
     this.closed = true;
-    return done;
+    return this.tail;
   }
 }
 

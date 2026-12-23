@@ -5,6 +5,7 @@ const { pathToFileURL } = require('node:url');
 const electron = require('electron');
 const { app, BrowserWindow, Menu, Tray, Notification, nativeImage, globalShortcut, dialog, session, nativeTheme } = electron;
 const { openStore } = require('../store');
+const { openGallery } = require('../gallery');
 const { createClipboard, clearExports } = require('../clipboard');
 const { createServer } = require('./server');
 const { createCleanup } = require('./cleanup');
@@ -28,6 +29,7 @@ const logError = (what, err) => console.error(what, err?.name || 'Error', err?.c
 let win = null;
 let tray = null;
 let store = null;
+let gallery = null;
 let clipboard = null;
 let server = null;
 let settings = null;
@@ -67,22 +69,28 @@ const extensionCopy = () => { const dir = settings.get().extensionCopy; return d
 const getSettings = () => ({ ...settings.public(), extensionCopy: extensionCopy(), warnings: [...warnings] });
 
 function createWindow(hidden) {
-  const { theme } = settings.get();
+  const { theme, corners } = settings.get();
   applyTheme(theme);
   win = new BrowserWindow({
     width: 1100, height: 720, minWidth: 760, minHeight: 480, show: false,
     title: 'CopyPaste', backgroundColor: background(theme), icon: nativeImage.createFromPath(asset('icon-256.png')),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  // Pencere hiçbir yere gitmez; kayıtlı sayfadaki bağlantılar tarayıcıda açılır.
+  const openOutside = (url) => { if (/^https?:\/\//i.test(url)) electron.shell.openExternal(url).catch((err) => logError('bağlantı açılamadı', err)); };
+  win.webContents.setWindowOpenHandler(({ url }) => { openOutside(url); return { action: 'deny' }; });
+  win.webContents.on('will-frame-navigate', (e) => {
+    if (e.frame !== win.webContents.mainFrame && /^(clip:\/\/page\/|about:)/.test(e.url)) return;
+    e.preventDefault();
+    if (e.frame !== win.webContents.mainFrame) openOutside(e.url);
+  });
   win.once('ready-to-show', () => { if (!hidden) win.show(); });
   win.on('close', (e) => {
     if (quitting) return;
     e.preventDefault();
     win.hide();
   });
-  win.loadFile(PAGE, { query: { theme } }).catch((err) => logError('arayüz yüklenemedi', err));
+  win.loadFile(PAGE, { query: { theme, corners } }).catch((err) => logError('arayüz yüklenemedi', err));
 }
 
 function updateTray() {
@@ -149,7 +157,7 @@ async function confirmPair(origin) {
     type: 'question',
     title: 'CopyPaste',
     message: 'Bir Chrome eklentisi bağlanmak istiyor',
-    detail: `${origin}\n\nİzin verirseniz eklenti kopyalama geçmişinizi gösterebilir, kopyalayabilir ve çöpe atabilir. Bu isteği siz başlatmadıysanız reddedin.`,
+    detail: `${origin}\n\nİzin verirseniz eklenti kopyalama geçmişinizi gösterebilir, kopyalayabilir, çöpe atabilir ve Site Galerisi\u2019ne sayfa kaydedebilir. Bu isteği siz başlatmadıysanız reddedin.`,
     buttons: ['İzin ver', 'Reddet'],
     defaultId: 1,
     cancelId: 1,
@@ -184,6 +192,8 @@ async function start() {
   const { paused, maxItemMB, shortcut } = settings.get();
   store = await openStore(path.join(userData, 'vault'), { maxItemBytes: maxItemMB * 1024 * 1024 });
   store.on('change', notify);
+  gallery = await openGallery(path.join(userData, 'Site Galerisi'));
+  gallery.on('change', notify);
 
   clipboard = createClipboard({ electron: { clipboard: electron.clipboard, nativeImage, ClipboardItem: electron.ClipboardItem } });
   clipboard.on('copy', (payload) => { store.add(payload).catch((err) => logError('öğe kaydedilemedi', err)); });
@@ -198,7 +208,7 @@ async function start() {
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
   session.defaultSession.setPermissionCheckHandler(() => false);
   Menu.setApplicationMenu(null);
-  handleClip(store);
+  handleClip(store, gallery);
   if (settings.get().installed?.version !== app.getVersion()) {
     settings.setInstalled({ version: app.getVersion(), at: Date.now(), releasedAt: null }); // yeni sürümün ilk açılışı
   }
@@ -216,7 +226,7 @@ async function start() {
     onChange: () => notify({ reason: 'update' }), onAvailable: announceUpdate,
   });
   registerIpc({
-    updater, extensionSource, extensionCopy, store, settings, clipboard, cleanup, pageUrl: pathToFileURL(PAGE).href, getWindow: () => win, getSettings, setSettings,
+    updater, extensionSource, extensionCopy, store, gallery, settings, clipboard, cleanup, pageUrl: pathToFileURL(PAGE).href, getWindow: () => win, getSettings, setSettings,
     revokeExtension: (origin) => { settings.revoke(origin); notify({ reason: 'settings' }); return getSettings(); },
   });
   createWindow(process.argv.includes('--hidden'));
@@ -232,7 +242,7 @@ async function start() {
   electron.powerMonitor.on('resume', () => cleanup.check());
 
   server = createServer({
-    store, settings, version: app.getVersion(), port: PORT, confirmPair,
+    store, gallery, settings, version: app.getVersion(), port: PORT, confirmPair,
     copyItem: (item) => copyItem({ store, clipboard }, item),
     getMaxBytes: () => settings.get().maxItemMB * 1024 * 1024,
   });
@@ -251,6 +261,7 @@ async function shutdown() {
   await server?.stop();
   updater?.stop();
   await cleanup?.stop();
+  await gallery?.close();
   await store?.close();
 }
 

@@ -1,10 +1,10 @@
 # CopyPaste – Mimari ve modül sözleşmesi
 
 Windows arka plan uygulaması (Electron) + Chrome eklentisi (MV3). Kopyalanan her şey yerel bir
-**git deposunda** saklanır; geçmişten geri alınır. Veri bilgisayardan çıkmaz. Lisans: MIT.
+klasörde saklanır; geçmişten geri alınır. Veri bilgisayardan çıkmaz. Lisans: MIT.
 
 Kurallar: düz JavaScript, derleme adımı yok. app/ CommonJS, renderer ve extension tarayıcı JS'i.
-Bağımlılıklar yalnızca `electron`, `electron-updater`, `koffi`, `isomorphic-git`. Arayüz dili Türkçe. Testler `node --test`.
+Bağımlılıklar yalnızca `electron`, `electron-updater`, `koffi`. Arayüz dili Türkçe. Testler `node --test`.
 Her modül yalnızca kendi klasörüne yazar.
 
 ## Item (meta)
@@ -30,30 +30,33 @@ Her modül yalnızca kendi klasörüne yazar.
 }
 ```
 
-## Depo düzeni (`<userData>/vault`, gerçek bir git deposu)
+## Depo düzeni (`<userData>/vault`)
 `items/YYYY-MM/<id>.json` (meta), `items/YYYY-MM/<id>.<ext>` (orijinal içerik), isteğe bağlı `<id>.html`.
-Çöpe atmak: içerik ve html dosyaları `git rm`, meta kalır (deletedAt dolu). Geri yükleme içeriği git geçmişinden okur.
+Çöpe atmak içerik ve html dosyalarını `trash/YYYY-MM/` altına taşır, meta yerinde kalır (deletedAt dolu); geri yükleme geri taşır.
+Yarıda kalan işlem açılışta metaya göre toparlanır: metası olmayan dosya silinir, yanlış yerdeki dosya taşınır.
+
+1.5 öncesinde klasör bir git deposuydu ve çöpteki içerik yalnızca `.git` içindeydi. `store/migrate.js` ilk açılışta bu içeriği
+dosyalara çıkarır, her dosyayı özetiyle (`contentOid`, git blob SHA-1) doğrular ve ancak ondan sonra `.git`'i siler. Hata olursa `.git` kalır, sonraki açılışta yeniden denenir.
 
 ## 1) app/src/store/index.js
 ```js
-const store = await openStore(dir, { maxItemBytes = 200*1024*1024 } = {})  // yoksa git init
+const store = await openStore(dir, { maxItemBytes = 200*1024*1024 } = {}) 
 await store.add({ type, content: Buffer|null, filePath?, html?: string, mime, ext, title?, text?, width?, height?, fileName?, originalPath?, contentMissing?, source }) // -> { item, duplicate }
    // id, hash, size, title burada üretilir. Çöpte olmayan aynı hash varsa yeni kayıt açılmaz: lastUsedAt güncellenir,
    // boş source alanları (url, pageTitle, mediaUrl, app) yeni bilgiyle tamamlanır.
 store.list({ type?, query?, trash=false, pinned?, limit=100, offset=0 }) // -> { items, total } ; senkron, bellekten, lastUsedAt azalan
 store.get(id); store.counts()       // counts -> { all,text,link,image,video,file,pinned,trash }
 store.contentPath(id)               // mutlak yol veya null
-await store.readContent(id)         // Buffer; çalışma dosyası yok ya da hash tutmuyorsa git'ten okur ve dosyayı onarır
+await store.readContent(id)         // Buffer; dosya kaybolmuşsa hata
 await store.readHtml(id)            // string|null
 await store.setPinned(id, bool); await store.touch(id)
 await store.trash(id); await store.restore(id)
-await store.purge(ids | 'trash')    // KALICI: metayı siler, geçmişi tek kök commit'e indirger, ulaşılamayan git nesnelerini siler
-await store.log({limit=100})        // -> [{ oid, message, timestamp }]
-await store.stats()                 // -> { items, bytes, gitBytes }
+await store.purge(ids | 'trash')    // KALICI: önce metayı, sonra içeriği siler
+await store.stats()                 // 6. bölüm
 await store.close()                 // kuyruğu bitirir
 store.on('change', ({ reason, id }) => {})   // EventEmitter
 ```
-Yazma işlemleri tek kuyrukta sıralı. commit yazarı `CopyPaste <local@copypaste>`. Çökmeden sonra açılınca commit edilmemiş dosyalar commit edilir.
+Yazma işlemleri tek kuyrukta sıralı.
 
 ## 2) app/src/clipboard/index.js
 ```js
@@ -69,13 +72,14 @@ koffi ile `GetClipboardSequenceNumber` yoklanır. `ExcludeClipboardContentFromMo
 
 ## 3) app/src/main/ (index.js giriş, server.js, ipc.js, preload.js, settings.js)
 Tepsi simgesi, tek örnek kilidi, genel kısayol `Ctrl+Shift+V`, pencere kapatınca tepside kalma, Windows ile başlatma.
-Ayarlar `<userData>/settings.json`: `{ paused:false, theme:'system'|'light'|'dark'|'neon'|'yilbasi'|'sonbahar', hardwareAcceleration:false, launchAtLogin:false, shortcut:'CommandOrControl+Shift+V', maxItemMB:200, tokens:[{token,origin,createdAt}] }`
+Ayarlar `<userData>/settings.json`: `{ paused:false, theme:'system'|'light'|'dark'|'neon'|'yilbasi'|'sonbahar', corners:'theme'|'round'|'square'|'scoop'|'cut'|'step'|'leaf', hardwareAcceleration:false, launchAtLogin:false, shortcut:'CommandOrControl+Shift+V', maxItemMB:200, tokens:[{token,origin,createdAt}] }`
 
 Medya protokolü: `clip://content/<id>` – Range destekli içerik. Pencere: contextIsolation, sandbox, nodeIntegration kapalı, sıkı CSP.
 
 ### window.api (preload)
 ```js
-list(opts), get(id), readText(id), counts(), stats(), log(opts)
+list(opts), get(id), readText(id), counts(), stats()
+pages({query}), openPage(id), revealPage(id), removePage(id), openGalleryFolder()   // Site Galerisi
 copy(id), pin(id,bool), trash(id), restore(id), purge(ids|'trash'), saveAs(id), reveal(id), openUrl(url)
 getSettings(), setSettings(patch)   // tokens yerine { connectedExtensions: [{origin,createdAt}] } döner
 revokeExtension(origin), hideWindow(), openExtensionFolder(), copyExtensionPath(), saveExtension()   // main/extension-copy.js
@@ -91,10 +95,12 @@ Her istek: Host tam `127.0.0.1:47615`; Origin varsa `chrome-extension://` ile ba
 - Diğerleri `Authorization: Bearer <token>`; token o origin'e bağlıdır. Hatalıysa 401.
 - `POST /v1/items/text` JSON `{ text, html?, type:'text'|'link', source:{url,pageTitle} }` -> `{ id, duplicate }`
 - `POST /v1/items/media?meta=<encodeURIComponent(JSON {type:'image'|'video', mime, fileName, source:{url,pageTitle,mediaUrl}})>`; gövde ham bayt -> `{ id, duplicate }`; sınır aşılırsa 413
+- `POST /v1/pages?meta=<encodeURIComponent(JSON {url, title})>`; gövde tek dosyalık HTML (en çok 150 MB) -> `{ id }`
+- `POST /v1/pages/:id/preview`; gövde JPEG (en çok 2 MB) -> `{ ok }`
 - Hata gövdesi: `{ error: 'mesaj' }`
 
 ## 4) app/src/renderer/ (index.html, style.css, app.js)
-Sol menü: Tümü, Metin, Bağlantı, Görsel, Video, Dosya, Sabitlenen, Çöp, Git geçmişi, Ayarlar. Arama, kart ızgarası, ayrıntı paneli.
+Sol menü: Tümü, Metin, Bağlantı, Görsel, Video, Dosya, Sabitlenen, Site Galerisi, Çöp; altta Güncelleme ve Ayarlar. Arama, kart ızgarası, ayrıntı paneli.
 
 ## 5) extension/ (MV3)
 Sayfalardaki copy/cut olaylarını ve sağ tık "CopyPaste'e kaydet" (görsel, video, bağlantı, seçim) işlemlerini yakalar.
@@ -109,10 +115,10 @@ Ek ayarlar (varsayılanlar): `retentionDays: 3` (tam sayı 1..365; `0` = süresi
 ```js
 store.expired({ before })                 // -> { ids, bytes }; senkron. Sabitlenmemiş ve lastUsedAt < before olanlar;
                                           //    çöptekiler deletedAt < before ise (çöpteki sabitlenmişler dahil). Sabitlenen canlı öğeler ASLA.
-await store.stats()                       // -> { items, bytes, gitBytes, totalBytes, byType: { text|link|image|video|file: { items, bytes } }, trash: { items, bytes }, pinned: { items, bytes } }
-                                          //    items/bytes canlı öğelerin içeriği; gitBytes .git boyutu; totalBytes klasörün diskteki tamamı
+await store.stats()                       // -> { items, bytes, totalBytes, byType: { text|link|image|video|file: { items, bytes } }, trash: { items, bytes }, pinned: { items, bytes } }
+                                          //    items/bytes canlı öğelerin içeriği; totalBytes klasörün diskteki tamamı
 ```
-Silme işi mevcut `purge(ids)` iledir. `purge([])` hiçbir şey yapmaz. purge yarıda kesilirse sonraki açılışta tamamlanır.
+Silme işi mevcut `purge(ids)` iledir. `purge([])` hiçbir şey yapmaz. purge yarıda kesilirse sahipsiz dosyalar sonraki açılışta silinir.
 
 **main/cleanup.js** – electron'suz, saat enjekte edilebilir, test edilebilir:
 `createCleanup({ store, settings, now, onDone, onWarning })` -> `{ start(), stop(), runNow(), preview(days), check() }`
@@ -135,3 +141,11 @@ onNavigate(cb)            // ana süreç bir bölümü açtırır: 'settings'
 "Saklamayı 1 güne düşür", "Şimdi temizle", "Ayarlar". Süre kısaltılınca bir sonraki temizlikte kaç öğenin silineceği söylenir.
 
 Eklentinin okuma uçları (`Bearer` ister): `GET /v1/items?type&q&limit&offset`, `GET /v1/rev`, `GET /v1/items/:id/content` (görsel/video, en çok 20 MB), `POST /v1/items/:id/copy`, `POST /v1/items/:id/trash`. Dosya yolları gönderilmez.
+
+## 7) Site Galerisi
+Klasör: `<userData>/Site Galerisi/YYYY-MM <Ay>/<başlık>.html`; başlık, adres ve önizleme `.bilgi/<id>.json|jpg` içindedir. Otomatik temizliğe ve depolama sınırına girmez.
+
+- **extension/snapshot.js** her çerçevede çalışır, canlı DOM'u betiksiz HTML'e çevirir (gölge DOM, CSSOM kuralları, canvas dahil; parola ve gizli alan değerleri hariç).
+- **extension/page.js** sayfayı sonuna kadar gezdirir, önizleme alır, kaynakları gömer. Görseller önce `chrome.pageCapture` çıktısından, olmazsa ağdan alınır; yalnızca gerçekten yüklenmiş yazı tipleri ve arka planlar eklenir.
+- **app/src/gallery/index.js** dosyaya katı bir CSP ekler: betik, form ve ağ kapalı. Silme, dosyayı Geri Dönüşüm Kutusu'na taşır.
+- Uygulama içinde `clip://page/<id>` (sandbox'lı iframe) ve `clip://preview/<id>`. Kayıtlı sayfadaki bağlantılar varsayılan tarayıcıda açılır.

@@ -25,6 +25,9 @@ h1 { font-size: 15px; margin: 0; flex: 1; }
 #status.warn { color: var(--warn); }
 #notice { display: flex; gap: 8px; align-items: center; margin: 0 12px 6px; padding: 6px 8px; border: 1px solid var(--warn); border-radius: 6px; }
 #notice span { flex: 1; }
+#page { margin: 0 12px 8px; padding: 7px 9px; font-weight: 600; }
+#page:disabled { background: var(--card); border-color: var(--line); color: var(--muted); cursor: default; }
+#page.ok:disabled { color: var(--ok); }
 #search { margin: 0 12px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); }
 nav { display: flex; justify-content: space-between; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 nav button b { display: block; font-size: 14px; line-height: 1.2; }

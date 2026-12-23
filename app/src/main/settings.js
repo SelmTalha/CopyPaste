@@ -5,7 +5,7 @@ const path = require('node:path');
 const DEFAULTS = {
   paused: false, launchAtLogin: false, shortcut: 'CommandOrControl+Shift+V', maxItemMB: 200,
   retentionDays: 3, cleanupTime: '03:00', storageWarnMB: 2048,
-  theme: 'system', hardwareAcceleration: false, autoUpdateCheck: true, // bazı ekran kartlarında kaydırırken görüntü parçalanıyor
+  theme: 'system', corners: 'theme', hardwareAcceleration: false, autoUpdateCheck: true, // bazı ekran kartlarında kaydırırken görüntü parçalanıyor
 };
 const intIn = (min, max) => (v) => Number.isInteger(v) && v >= min && v <= max;
 // Arayüzün değiştirebildiği anahtarlar
@@ -13,6 +13,7 @@ const VALID = {
   paused: (v) => typeof v === 'boolean',
   launchAtLogin: (v) => typeof v === 'boolean',
   theme: (v) => ['system', 'light', 'dark', 'neon', 'yilbasi', 'sonbahar'].includes(v),
+  corners: (v) => ['theme', 'round', 'square', 'scoop', 'cut', 'step', 'leaf'].includes(v),
   autoUpdateCheck: (v) => typeof v === 'boolean',
   hardwareAcceleration: (v) => typeof v === 'boolean',
   shortcut: (v) => typeof v === 'string' && v.length <= 60 &&

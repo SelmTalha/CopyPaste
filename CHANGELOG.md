@@ -1,5 +1,17 @@
 # Sürüm notları
 
+## 1.5.0 LTS
+Uzun süre desteklenecek kararlı sürüm: 1.5.x güncellemeleri yalnızca hata düzeltir.
+
+- **Site Galerisi:** beğendiğin sayfayı Chrome eklentisinden tek tıkla kaydet. Sayfa; yazıları, görselleri ve tasarımıyla tek bir `.html` dosyası olur, site kapansa da açılır. Ay ay klasörlenir, önizlemeli kartlarla uygulamada görünür
+- **Daha az yer kaplar:** öğeler artık diskte iki kez saklanmıyor. Eski geçmişin ilk açılışta kendiliğinden taşınır
+- Kart köşelerini Ayarlar'dan seçebilirsin
+- Sol menü sadeleşti; kaydı duraklatma Ayarlar'da
+- "Yeni" rozetinin kopyalama yapınca kaybolması düzeltildi
+- Temalarla ilgili güncellemeler
+
+Sayfa kaydetmek için Chrome eklentisi de güncellenmeli: eklentiyi uygulamadan indirdiysen Chrome'u yeniden başlatman yeterli.
+
 ## 1.3.0
 - **Chrome eklentisi düzeltildi:** eklenti "Bağlı" görünse de liste boş kalıyordu. Kopyaladıklarını uygulamaya gönderiyor, ama uygulamadaki geçmişi okumuyordu. Sorun çözüldü: masaüstünde ya da Chrome'da kopyaladığın her şey artık eklentide de görünüyor; oradan arayabilir, yeniden kopyalayabilir ve çöpe atabilirsin
 - Eklenti kurulunca açık sekmeleri yenilemek gerekmez

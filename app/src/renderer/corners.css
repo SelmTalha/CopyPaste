@@ -1,0 +1,72 @@
+/* Kart ve kutu köşeleri. data-corners, seçilen ya da temaya uygun köşe türüdür; .shape-* ayarlardaki önizlemedir.
+   Kenar rengi hep --edge'dir: kırpılan köşelerde çizgi ::after ile yeniden çizilir. */
+
+:is([data-corners="round"] :is(.card, .box), .shape-round) { border-radius: 14px; }
+:is([data-corners="square"] :is(.card, .box), .shape-square) { border-radius: 0; }
+:is([data-corners="leaf"] :is(.card, .box), .shape-leaf) { border-radius: 3px 18px; }
+
+:is([data-corners="scoop"], [data-corners="cut"], [data-corners="step"]) :is(.card, .box),
+:is(.shape-scoop, .shape-cut, .shape-step) { border-radius: 0; }
+:is([data-corners="scoop"], [data-corners="cut"], [data-corners="step"]) :is(.card, .box)::after,
+:is(.shape-scoop, .shape-cut, .shape-step)::after { content: ""; position: absolute; inset: -1px; pointer-events: none; }
+
+/* Kavis: köşeler içe doğru küçük bir yay çizer */
+:is([data-corners="scoop"] :is(.card, .box), .shape-scoop) {
+  --scoop: 9px;
+  --hole: #0000 calc(var(--scoop) - .5px), #000 calc(var(--scoop) + .2px);
+  -webkit-mask:
+    linear-gradient(#000 0 0) 50% 0 / calc(100% - 2 * var(--scoop) - 2px) 100% no-repeat, /* kesirli boylarda kenar çizgisi kaybolmasın */
+    linear-gradient(#000 0 0) 0 50% / 100% calc(100% - 2 * var(--scoop) - 2px) no-repeat,
+    radial-gradient(circle at 0 0, var(--hole)) 0 0 / 51% 51% no-repeat,
+    radial-gradient(circle at 100% 0, var(--hole)) 100% 0 / 51% 51% no-repeat,
+    radial-gradient(circle at 0 100%, var(--hole)) 0 100% / 51% 51% no-repeat,
+    radial-gradient(circle at 100% 100%, var(--hole)) 100% 100% / 51% 51% no-repeat;
+}
+:is([data-corners="scoop"] :is(.card, .box), .shape-scoop)::after {
+  --arc: #0000 calc(var(--scoop) - .6px), var(--edge) var(--scoop), var(--edge) calc(var(--scoop) + 1px), #0000 calc(var(--scoop) + 1.6px);
+  background:
+    radial-gradient(circle at 0 0, var(--arc)) 0 0 / 50% 50% no-repeat,
+    radial-gradient(circle at 100% 0, var(--arc)) 100% 0 / 50% 50% no-repeat,
+    radial-gradient(circle at 0 100%, var(--arc)) 0 100% / 50% 50% no-repeat,
+    radial-gradient(circle at 100% 100%, var(--arc)) 100% 100% / 50% 50% no-repeat;
+}
+
+/* Kesik: iki çapraz köşe düz kesilir */
+:is([data-corners="cut"] :is(.card, .box), .shape-cut) {
+  --cut: 14px;
+  clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut)));
+}
+[data-corners="cut"] .box { --cut: 10px; }
+:is([data-corners="cut"] :is(.card, .box), .shape-cut)::after {
+  background:
+    linear-gradient(225deg, var(--edge) calc(var(--cut) * .7071 + 1px), transparent 0),
+    linear-gradient(45deg, var(--edge) calc(var(--cut) * .7071 + 1px), transparent 0);
+}
+
+/* Basamak: köşelerden küçük kareler eksiltilir */
+:is([data-corners="step"] :is(.card, .box), .shape-step) {
+  --step: 7px;
+  --far: calc(100% - var(--step));
+  clip-path: polygon(var(--step) 0, var(--far) 0, var(--far) var(--step), 100% var(--step), 100% var(--far), var(--far) var(--far), var(--far) 100%, var(--step) 100%, var(--step) var(--far), 0 var(--far), 0 var(--step), var(--step) var(--step));
+}
+:is([data-corners="step"] :is(.card, .box), .shape-step)::after {
+  --line: linear-gradient(var(--edge) 0 0);
+  --long: calc(var(--step) + 1px);
+  background:
+    var(--line) left var(--step) top 0 / 1px var(--long), var(--line) left 0 top var(--step) / var(--long) 1px,
+    var(--line) right var(--step) top 0 / 1px var(--long), var(--line) right 0 top var(--step) / var(--long) 1px,
+    var(--line) left var(--step) bottom 0 / 1px var(--long), var(--line) left 0 bottom var(--step) / var(--long) 1px,
+    var(--line) right var(--step) bottom 0 / 1px var(--long), var(--line) right 0 bottom var(--step) / var(--long) 1px;
+  background-repeat: no-repeat;
+}
+
+/* Kırpılan köşelerde dış gölge ve odak halkası görünmez; ikisi de içeri çizilir. */
+:root:is([data-corners="scoop"], [data-corners="cut"], [data-corners="step"]) .card.selected { box-shadow: inset 0 0 0 1px var(--edge), inset 0 0 20px var(--glow, transparent); }
+:is([data-corners="scoop"], [data-corners="cut"], [data-corners="step"]) .card:focus-visible { outline: 0; }
+:is([data-corners="scoop"], [data-corners="cut"], [data-corners="step"]) .card:focus-visible::after { box-shadow: inset 0 0 0 3px var(--accent-text); }
+
+/* ---------- Köşe seçici ---------- */
+.themes.corners { grid-template-columns: repeat(4, 1fr); }
+.shape { --edge: var(--muted); position: relative; display: flex; flex-direction: column; justify-content: center; gap: 5px; height: 48px; margin: 2px; padding: 0 16px; border: 1px solid var(--edge); background: var(--surface); }
+.shape i { height: 4px; border-radius: 2px; background: var(--border); }
+.shape i:last-child { width: 60%; background: var(--accent); }

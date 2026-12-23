@@ -17,6 +17,7 @@ const previews = new Map(); // uygulama öğesi -> önizleme adresi
 let appUp = null;
 let outdated = false;
 let host = '';
+let tabId = null;
 
 const rtf = new Intl.RelativeTimeFormat('tr', { numeric: 'auto' });
 function ago(t) {
@@ -28,7 +29,8 @@ function ago(t) {
 }
 
 async function showState() {
-  const { token, notice } = await local.get(['token', 'notice']);
+  const { token, notice, page } = await local.get(['token', 'notice', 'page']);
+  showPage(token, page);
   const [label, cls] = appUp === null ? ['Denetleniyor…', '']
     : !appUp ? ['Uygulama kapalı', 'warn'] : !token ? ['Bağlı değil', 'warn'] : outdated ? ['Uygulamayı güncelleyin', 'warn'] : remote ? ['Bağlı', 'ok'] : ['Bağlanıyor…', ''];
   $('status').textContent = label;
@@ -37,6 +39,17 @@ async function showState() {
   $('clear').hidden = Boolean(remote) || !$('confirm').hidden; // bağlıyken liste uygulamanındır
   $('notice').hidden = !notice;
   $('notice').firstElementChild.textContent = notice || '';
+}
+
+// Site Galerisi düğmesi: kayıt arka planda sürer, sonucu buraya yazılır.
+function showPage(token, page) {
+  const age = Date.now() - (page?.at || 0);
+  const busy = page?.state === 'busy' && age < 180000;
+  const done = page?.state === 'ok' && age < 4000;
+  $('page').disabled = busy || done || !host || !appUp || !token;
+  $('page').className = done ? 'primary ok' : 'primary';
+  $('page').firstElementChild.textContent = busy || done ? page.text : host ? 'Bu sayfayı galeriye kaydet' : 'Bu sayfa kaydedilemez';
+  if (done) setTimeout(showState, 4100 - age);
 }
 
 function el(tag, className, text) {
@@ -281,6 +294,7 @@ $('tabs').addEventListener('click', (e) => {
   document.querySelector('main').scrollTop = 0;
   load();
 });
+$('page').addEventListener('click', () => chrome.runtime.sendMessage({ kind: 'page', tabId }));
 $('pair').addEventListener('click', () => chrome.runtime.sendMessage({ kind: 'pair' }));
 $('dismiss').addEventListener('click', () => local.set({ notice: '' }));
 $('capture').addEventListener('change', (e) => local.set({ capture: e.target.checked }));
@@ -305,12 +319,13 @@ $('yes').addEventListener('click', async () => {
 
 chrome.storage.onChanged.addListener((changes) => {
   if (changes.rev || changes.token) load();
-  if (changes.token || changes.notice || changes.conn) showState();
+  if (changes.token || changes.notice || changes.conn || changes.page) showState();
 });
 
 async function init() {
   const { capture = true, excluded = [] } = await local.get(['capture', 'excluded']);
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  tabId = tab?.id;
   host = isHttpUrl(tab?.url) ? hostOf(tab.url) : '';
   $('capture').checked = capture;
   $('site').disabled = !host;

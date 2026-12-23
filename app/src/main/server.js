@@ -4,6 +4,8 @@ const crypto = require('node:crypto');
 
 const TEXT_LIMIT = 10 * 1024 * 1024;
 const PREVIEW_LIMIT = 20 * 1024 * 1024;
+const PAGE_LIMIT = 150 * 1024 * 1024;
+const PAGE_RE = /^\/v1\/pages\/([0-9]{8}T[0-9]{9}-[0-9a-f]{6})\/preview$/;
 const ITEM_RE = /^\/v1\/items\/([0-9]{8}T[0-9]{9}-[0-9a-f]{6})\/(content|copy|trash)$/;
 const TYPES = ['text', 'link', 'image', 'video', 'file'];
 const COOLDOWN_MS = 30_000;
@@ -90,7 +92,7 @@ const publicItem = ({ id, type, lastUsedAt, size, hash, title, text, fileName, p
 });
 const int = (v, max, def) => (/^\d{1,9}$/.test(v || '') ? Math.min(max, Number(v)) : def);
 
-function createServer({ store, settings, version, port, getMaxBytes, confirmPair, copyItem }) {
+function createServer({ store, gallery, settings, version, port, getMaxBytes, confirmPair, copyItem }) {
   let rev = Date.now(); // geçmiş her değiştiğinde artar; eklenti listesini buna bakarak yeniler
   store.on?.('change', () => { rev++; });
   let server = null;
@@ -156,6 +158,24 @@ function createServer({ store, settings, version, port, getMaxBytes, confirmPair
     return send(res, 200, { ok: true });
   }
 
+  // Site Galerisi: kullanıcı açıkça istediği için kayıt duraklatılmışken de çalışır.
+  async function savePage(req, params) {
+    const meta = parseJson(params.get('meta'));
+    const url = webUrl(meta.url);
+    if (!url) throw new HttpError(400, 'Geçersiz adres');
+    const html = (await readBody(req, PAGE_LIMIT)).toString('utf8');
+    if (!/<head[\s>]/i.test(html)) throw new HttpError(400, 'Geçersiz sayfa');
+    return { id: (await gallery.add({ url, title: str(meta.title, 300), html })).id };
+  }
+
+  async function savePreview(req, id) {
+    const data = await readBody(req, 2 * 1024 * 1024);
+    if (data.subarray(0, 3).toString('hex') !== 'ffd8ff') throw new HttpError(415, 'JPEG bekleniyor');
+    if (!gallery.pagePath(id)) throw new HttpError(404, 'Sayfa bulunamadı');
+    await gallery.setPreview(id, data);
+    return { ok: true };
+  }
+
   async function route(req, res) {
     if (req.headers.host !== `127.0.0.1:${boundPort}`) throw new HttpError(403, 'Geçersiz Host');
     const origin = req.headers.origin;
@@ -183,6 +203,9 @@ function createServer({ store, settings, version, port, getMaxBytes, confirmPair
     if (at === 'GET /v1/items') return send(res, 200, listItems(url.searchParams));
     const [, id, verb] = ITEM_RE.exec(url.pathname) || [];
     if (id && req.method === (verb === 'content' ? 'GET' : 'POST')) return itemAction(res, id, verb);
+    if (at === 'POST /v1/pages') return send(res, 200, await savePage(req, url.searchParams));
+    const pageId = req.method === 'POST' && PAGE_RE.exec(url.pathname)?.[1];
+    if (pageId) return send(res, 200, await savePreview(req, pageId));
     if (at !== 'POST /v1/items/text' && at !== 'POST /v1/items/media') throw new HttpError(404, 'Bulunamadı');
     if (settings.get().paused) throw new HttpError(423, 'Yakalama duraklatıldı');
 

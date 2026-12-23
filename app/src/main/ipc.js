@@ -17,7 +17,7 @@ function safeName(name, ext) {
   return base.toLowerCase().endsWith(e.toLowerCase()) ? base : base + e;
 }
 
-function registerIpc({ updater, extensionSource, extensionCopy, store, settings, clipboard, cleanup, pageUrl, getWindow, getSettings, setSettings, revokeExtension }) {
+function registerIpc({ updater, extensionSource, extensionCopy, store, gallery, settings, clipboard, cleanup, pageUrl, getWindow, getSettings, setSettings, revokeExtension }) {
   const handle = (name, fn) => ipcMain.handle(`api:${name}`, (event, ...args) => {
     const frame = event.senderFrame;
     if (!frame || frame !== getWindow()?.webContents.mainFrame || frame.url.split(/[?#]/)[0] !== pageUrl) {
@@ -57,9 +57,8 @@ function registerIpc({ updater, extensionSource, extensionCopy, store, settings,
     if (item.contentMissing) return item.text || '';
     return (await store.readContent(id)).subarray(0, READ_TEXT_CAP).toString('utf8');
   });
-  handle('counts', () => store.counts());
+  handle('counts', () => ({ ...store.counts(), gallery: gallery.count() }));
   handle('stats', () => store.stats());
-  handle('log', (o) => store.log({ limit: int(o?.limit, 1, 1000, 100) }));
 
   handle('copy', async (id) => {
     const item = getItem(id);
@@ -102,12 +101,25 @@ function registerIpc({ updater, extensionSource, extensionCopy, store, settings,
     await shell.openExternal(u.href);
   });
 
+  // Site Galerisi
+  const pageFile = (id) => {
+    const file = gallery.pagePath(checkId(id));
+    if (!file) throw new Error('Sayfanın dosyası bulunamadı');
+    return file;
+  };
+  const openPath = async (target) => { if (await shell.openPath(target)) throw new Error('Açılamadı'); };
+  handle('pages', (o) => gallery.list({ query: typeof o?.query === 'string' ? o.query.slice(0, 500) : '' }));
+  handle('openPage', (id) => openPath(pageFile(id))); // varsayılan tarayıcı, internet adresi değil dosyanın kendisi
+  handle('revealPage', (id) => { shell.showItemInFolder(pageFile(id)); });
+  handle('removePage', (id) => gallery.remove(checkId(id), (file) => shell.trashItem(file)));
+  handle('openGalleryFolder', () => openPath(gallery.dir));
+
   handle('storage', async () => {
-    const stats = await store.stats();
+    const [stats, galleryBytes] = await Promise.all([store.stats(), gallery.bytes()]);
     const { storageWarnMB, lastCleanupAt, retentionDays } = settings.get();
     const limitBytes = storageWarnMB * 1024 * 1024;
     return {
-      ...stats, limitBytes, over: stats.totalBytes >= limitBytes,
+      ...stats, gallery: { items: gallery.count(), bytes: galleryBytes }, limitBytes, over: stats.totalBytes >= limitBytes,
       nextCleanupAt: cleanup.nextCleanupAt(), lastCleanupAt, retentionDays,
     };
   });

@@ -24,7 +24,7 @@
   --cut: 10px;
   --hazard: repeating-linear-gradient(135deg, var(--accent) 0 8px, #060907 8px 16px);
 }
-[data-theme="neon"] :is(.brand, .topbar h1, .btn, .nav-item, .day, .box h2, .box h3, .capture, dialog h2, .detail-head h2) { font-family: Bahnschrift, "Segoe UI Variable Text", "Segoe UI", sans-serif; }
+[data-theme="neon"] :is(.brand, .topbar h1, .btn, .nav-item, .day, .box h2, .box h3, dialog h2, .detail-head h2) { font-family: Bahnschrift, "Segoe UI Variable Text", "Segoe UI", sans-serif; }
 [data-theme="neon"] :is(.brand, .topbar h1, .day, .box h2) { text-transform: uppercase; letter-spacing: .08em; }
 [data-theme="neon"] .topbar h1 { font-size: 22px; color: var(--accent-text); text-shadow: 0 0 14px rgba(39, 184, 19, .45); }
 [data-theme="neon"] .brand { color: var(--accent-text); padding-bottom: 14px; }
@@ -43,24 +43,18 @@
 [data-theme="neon"] .day::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 
 /* Kesik köşe: köşegen kenar çizgisi, kırpılan köşenin hemen içine degrade ile çizilir. */
-[data-theme="neon"] :is(.btn, .card, .box, .capture, .choice, dialog, .toast) {
+[data-theme="neon"] :is(.btn, .choice, dialog, .toast) {
   clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut)));
 }
-[data-theme="neon"] :is(.btn, .capture, .choice) {
+[data-theme="neon"] :is(.btn, .choice) {
   --cut: 8px;
   background-image:
     linear-gradient(225deg, var(--edge, var(--border)) calc(var(--cut) * .7071 + 1px), transparent 0),
     linear-gradient(45deg, var(--edge, var(--border)) calc(var(--cut) * .7071 + 1px), transparent 0);
 }
-[data-theme="neon"] :is(.card, .box)::after {
-  content: ""; position: absolute; inset: 0; pointer-events: none;
-  background:
-    linear-gradient(225deg, var(--edge, var(--border)) calc(var(--cut) * .7071 + 1px), transparent 0),
-    linear-gradient(45deg, var(--edge, var(--border)) calc(var(--cut) * .7071 + 1px), transparent 0);
-}
-[data-theme="neon"] .card { --cut: 14px; }
-[data-theme="neon"] .card:hover { --edge: #3f8a37; border-color: var(--edge); }
-[data-theme="neon"] .card.selected { --edge: var(--accent); border-color: var(--edge); box-shadow: inset 0 0 0 1px var(--accent), inset 0 0 22px rgba(39, 184, 19, .16); }
+[data-theme="neon"] .card { --glow: rgba(39, 184, 19, .16); }
+[data-theme="neon"] .card:hover { --edge: #3f8a37; }
+[data-theme="neon"] .card.selected { --edge: var(--accent); }
 [data-theme="neon"] .btn { text-transform: uppercase; letter-spacing: .04em; font-size: 12px; }
 [data-theme="neon"] .btn:hover:not(:disabled) { --edge: var(--accent); border-color: var(--edge); color: var(--accent-text); }
 [data-theme="neon"] .btn.primary { --edge: var(--accent); background-image: none; font-weight: 700; }
@@ -70,10 +64,8 @@
 [data-theme="neon"] .btn.danger.solid, [data-theme="neon"] .btn.danger.solid:hover:not(:disabled) { background-image: none; color: var(--on-danger); }
 [data-theme="neon"] .choice:has(input:checked) { --edge: var(--accent); color: var(--accent-text); }
 /* Kırpılan öğede dış çerçeve görünmez; odak halkası içeri çizilir. */
-[data-theme="neon"] :is(.btn, .capture):focus-visible { outline: 2px solid var(--text); outline-offset: -4px; }
+[data-theme="neon"] .btn:focus-visible { outline: 2px solid var(--text); outline-offset: -4px; }
 [data-theme="neon"] .btn.primary:focus-visible { outline-color: var(--on-accent); }
-[data-theme="neon"] .card:focus-visible { outline: 0; }
-[data-theme="neon"] .card:focus-visible::after { box-shadow: inset 0 0 0 3px var(--accent); }
 [data-theme="neon"] :is(.actions, .icon-btn, .preview img, .preview video, .preview pre, .schedule div, .meter, .note, .badge, .swatch, input, select) { border-radius: 0; }
 [data-theme="neon"] input[type="checkbox"].switch::before { border-radius: 0; }
 [data-theme="neon"] #set-shortcut { text-transform: none; }
@@ -119,7 +111,7 @@
 [data-theme="yilbasi"] .card:nth-child(3n)::before { background-position-x: -83px; }
 [data-theme="yilbasi"] .card-body:not(.media) { padding-top: 20px; }
 [data-theme="yilbasi"] .actions { top: 18px; z-index: 2; }
-[data-theme="yilbasi"] .card.selected { border-color: var(--accent-text); box-shadow: 0 0 0 1px var(--accent-text); }
+[data-theme="yilbasi"] .card.selected { --edge: var(--accent-text); }
 [data-theme="yilbasi"] :is(.btn, .choice, .search) { border-radius: 999px; }
 [data-theme="yilbasi"] .btn { padding-inline: 16px; }
 [data-theme="yilbasi"] .btn:hover:not(:disabled) { border-color: var(--accent-text); }
@@ -150,10 +142,12 @@
   --warn-text: #ffcf5c;
   --radius: 3px 18px;
   --radius-s: 2px 10px;
-  --leaves: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='190'%3E%3Cpath transform='translate(28 30) rotate(35) scale(1)' d='M12 1c5 4 8 8 8 13 0 4-3 7-7 8l-1 5-1-5c-4-1-7-4-7-8C4 9 7 5 12 1z' fill='%23ff7a1a' fill-opacity='.30'/%3E%3Cpath transform='translate(150 12) rotate(-50) scale(0.8)' d='M12 1c5 4 8 8 8 13 0 4-3 7-7 8l-1 5-1-5c-4-1-7-4-7-8C4 9 7 5 12 1z' fill='%23d9480f' fill-opacity='.40'/%3E%3Cpath transform='translate(96 78) rotate(110) scale(1.15)' d='M12 1c5 4 8 8 8 13 0 4-3 7-7 8l-1 5-1-5c-4-1-7-4-7-8C4 9 7 5 12 1z' fill='%23b5360b' fill-opacity='.42'/%3E%3Cpath transform='translate(186 92) rotate(20) scale(1)' d='M12 1c5 4 8 8 8 13 0 4-3 7-7 8l-1 5-1-5c-4-1-7-4-7-8C4 9 7 5 12 1z' fill='%23ffab3d' fill-opacity='.24'/%3E%3Cpath transform='translate(36 128) rotate(-28) scale(1.3)' d='M12 1c5 4 8 8 8 13 0 4-3 7-7 8l-1 5-1-5c-4-1-7-4-7-8C4 9 7 5 12 1z' fill='%23ff7a1a' fill-opacity='.26'/%3E%3Cpath transform='translate(142 140) rotate(70) scale(1.2)' d='M12 1c5 4 8 8 8 13 0 4-3 7-7 8l-1 5-1-5c-4-1-7-4-7-8C4 9 7 5 12 1z' fill='%23d9480f' fill-opacity='.38'/%3E%3C/svg%3E");
 }
-[data-theme="sonbahar"] .sidebar { background: var(--leaves) 50% calc(100% - 62px) no-repeat, var(--side); }
-[data-theme="sonbahar"] .main { background: radial-gradient(90% 55% at 100% 0, rgba(242, 106, 19, .13), transparent 70%), var(--bg); }
+/* Yapraklar en altta, zeminin hemen üstünde savrulur (leaves.js). */
+[data-theme="sonbahar"] .app { isolation: isolate; background: radial-gradient(90% 55% at 100% 0, rgba(242, 106, 19, .13), transparent 70%), var(--bg); }
+[data-theme="sonbahar"] .leaves { display: block; position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+[data-theme="sonbahar"] .leaves svg { position: absolute; left: 0; top: 0; fill: currentColor; }
+[data-theme="sonbahar"] .sidebar { background: rgba(29, 17, 11, .45); }
 [data-theme="sonbahar"] .brand { color: var(--accent-text); }
 [data-theme="sonbahar"] .brand .mark { box-shadow: 0 0 14px rgba(242, 106, 19, .5); }
 [data-theme="sonbahar"] .topbar h1 { color: var(--accent-text); text-shadow: 0 0 16px rgba(242, 106, 19, .5); }
@@ -161,8 +155,9 @@
 [data-theme="sonbahar"] .day::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--border), transparent); }
 [data-theme="sonbahar"] .nav-item[aria-current="page"] { color: var(--accent-text); box-shadow: inset 0 0 0 1px #6b3514; }
 [data-theme="sonbahar"] .nav-item[aria-current="page"]::before { box-shadow: 0 0 10px var(--accent); }
-[data-theme="sonbahar"] .card:hover { border-color: #9a4a18; }
-[data-theme="sonbahar"] .card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 18px rgba(242, 106, 19, .35); }
+[data-theme="sonbahar"] .card:hover { --edge: #9a4a18; }
+[data-theme="sonbahar"] .card { --glow: rgba(242, 106, 19, .2); }
+[data-theme="sonbahar"] .card.selected { --edge: var(--accent); box-shadow: 0 0 0 1px var(--edge), 0 0 18px rgba(242, 106, 19, .35); }
 [data-theme="sonbahar"] .btn:hover:not(:disabled) { border-color: var(--accent); }
 [data-theme="sonbahar"] .btn.primary { box-shadow: 0 0 14px rgba(242, 106, 19, .3); }
 [data-theme="sonbahar"] .btn.danger:hover:not(:disabled) { border-color: var(--danger); }

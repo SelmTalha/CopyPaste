@@ -8,6 +8,7 @@ const http = require('node:http');
 const { createServer } = require('../src/main/server');
 const { openSettings } = require('../src/main/settings');
 
+const PAGE_ID = '20261223T000000000-abcdef';
 const ORIGIN = 'chrome-extension://abcdefghijklmnop';
 
 async function setup(t, { allow = async () => true, max = 1000 } = {}) {
@@ -15,7 +16,12 @@ async function setup(t, { allow = async () => true, max = 1000 } = {}) {
   const settings = openSettings(dir);
   const added = [];
   const store = { add: async (input) => { added.push(input); return { item: { id: `id${added.length}` }, duplicate: false }; } };
-  const server = createServer({ store, settings, version: '9.9', port: 0, getMaxBytes: () => max, confirmPair: (o) => allow(o) });
+  const pages = [];
+  const gallery = {
+    add: async (p) => { pages.push(p); return { id: PAGE_ID }; },
+    pagePath: (id) => (id === PAGE_ID ? 'x' : null), setPreview: async (id, data) => { pages.push(data); },
+  };
+  const server = createServer({ store, gallery, settings, version: '9.9', port: 0, getMaxBytes: () => max, confirmPair: (o) => allow(o) });
   const port = await server.start();
   t.after(async () => { await server.stop(); fs.rmSync(dir, { recursive: true, force: true }); });
 
@@ -35,7 +41,7 @@ async function setup(t, { allow = async () => true, max = 1000 } = {}) {
   const pair = async () => (await req('POST', '/v1/pair')).body.token;
   const postText = (token, extra = {}, opts = {}) =>
     req('POST', '/v1/items/text', { token, body: JSON.stringify({ text: 'merhaba', type: 'text', ...extra }), ...opts });
-  return { req, pair, postText, added, settings };
+  return { req, pair, postText, added, settings, pages };
 }
 
 const media = (meta) => `/v1/items/media?meta=${encodeURIComponent(JSON.stringify(meta))}`;
@@ -126,7 +132,12 @@ test('eşleşen eklenti geçmişi okur, kopyalar ve çöpe atar; eşleşmeyen hi
   const token = 'a'.repeat(64);
   settings.addToken({ token, origin: ORIGIN, createdAt: 1 });
   const copied = [];
-  const server = createServer({ store, settings, version: '1', port: 0, getMaxBytes: () => 1000, confirmPair: async () => false, copyItem: async (i) => { copied.push(i.id); } });
+  const pages = [];
+  const gallery = {
+    add: async (p) => { pages.push(p); return { id: PAGE_ID }; },
+    pagePath: (id) => (id === PAGE_ID ? 'x' : null), setPreview: async (id, data) => { pages.push(data); },
+  };
+  const server = createServer({ store, gallery, settings, version: '1', port: 0, getMaxBytes: () => 1000, confirmPair: async () => false, copyItem: async (i) => { copied.push(i.id); } });
   const base = `http://127.0.0.1:${await server.start()}`;
   t.after(async () => { await server.stop(); await store.close(); fs.rmSync(dir, { recursive: true, force: true }); });
   const call = (url, method = 'GET', auth = token) => fetch(base + url, { method, headers: { origin: ORIGIN, authorization: `Bearer ${auth}` } });
@@ -151,4 +162,24 @@ test('eşleşen eklenti geçmişi okur, kopyalar ve çöpe atar; eşleşmeyen hi
   assert.equal((await call(`/v1/items/${text.id}/trash`, 'POST')).status, 200);
   assert.equal(store.get(text.id).deletedAt > 0, true);
   assert.notEqual((await (await call('/v1/rev')).json()).rev, all.rev);
+});
+
+test('site galerisi: sayfa ve önizleme kabul edilir, denetlenir', async (t) => {
+  const { req, pair, pages, settings } = await setup(t);
+  const at = (meta) => `/v1/pages?meta=${encodeURIComponent(JSON.stringify(meta))}`;
+  const page = { url: 'https://ornek.com/a', title: 'Yazı' };
+  const body = '<html><head></head><body>ğüş</body></html>';
+  assert.equal((await req('POST', at(page), { body })).status, 401);
+  const token = await pair();
+  settings.set({ paused: true });
+  const ok = await req('POST', at(page), { token, body });
+  assert.deepEqual([ok.status, ok.body.id], [200, PAGE_ID]);
+  assert.deepEqual(pages[0], { ...page, html: body });
+  assert.equal((await req('POST', at({ ...page, url: 'file:///c:/x' }), { token, body })).status, 400);
+  assert.equal((await req('POST', at(page), { token, body: 'düz metin' })).status, 400);
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 1]);
+  assert.equal((await req('POST', `/v1/pages/${PAGE_ID}/preview`, { token, body: jpeg })).status, 200);
+  assert.equal((await req('POST', `/v1/pages/${PAGE_ID}/preview`, { token, body: 'png' })).status, 415);
+  assert.equal((await req('POST', '/v1/pages/20200101T000000000-abcdef/preview', { token, body: jpeg })).status, 404);
+  assert.equal(pages.length, 2);
 });

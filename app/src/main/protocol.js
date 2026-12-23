@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const { Readable } = require('node:stream');
 const { protocol } = require('electron');
+const { PAGE_CSP } = require('../gallery');
 
 const ID_RE = /^[0-9]{8}T[0-9]{9}-[0-9a-f]{6}$/;
 
@@ -24,17 +25,31 @@ function parseRange(header, size) {
   return start <= end && start < size ? [start, end] : false;
 }
 
-function handleClip(store) {
+// clip://page/<id>: kayıtlı sayfa, clip://preview/<id>: önizleme görseli
+function galleryResponse(gallery, host, id) {
+  const file = !ID_RE.test(id) ? null : host === 'page' ? gallery.pagePath(id) : gallery.previewPath(id);
+  if (!file || fileSize(file) === null) return new Response(null, { status: 404 });
+  return new Response(Readable.toWeb(fs.createReadStream(file)), {
+    headers: {
+      'Content-Type': host === 'page' ? 'text/html; charset=utf-8' : 'image/jpeg',
+      'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store',
+      'Content-Security-Policy': host === 'page' ? `sandbox allow-popups; ${PAGE_CSP}` : 'sandbox',
+    },
+  });
+}
+
+function handleClip(store, gallery) {
   protocol.handle('clip', async (request) => {
     try {
       const url = new URL(request.url);
       const id = url.pathname.slice(1);
+      if (url.host === 'page' || url.host === 'preview') return galleryResponse(gallery, url.host, id);
       const item = url.host === 'content' && ID_RE.test(id) ? store.get(id) : null;
       if (!item) return new Response(null, { status: 404 });
       let file = item.contentMissing ? item.originalPath : store.contentPath(id);
       let size = file ? fileSize(file) : null;
       let buffer = null;
-      if (size === null) { // çöpteki ya da silinmiş çalışma dosyası: git'ten
+      if (size === null) { // çöpteki öğe
         file = null;
         buffer = await store.readContent(id);
         size = buffer.length;

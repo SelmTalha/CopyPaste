@@ -2,12 +2,13 @@
 <html lang="tr">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' clip: data:; media-src clip:; font-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' clip: data:; media-src clip:; frame-src clip: about:; font-src 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>CopyPaste</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="themes.css">
+  <link rel="stylesheet" href="corners.css">
 </head>
 <body>
   <svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -20,7 +21,7 @@
     <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></symbol>
     <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3zM12 15v6"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol>
-    <symbol id="i-history" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.600L4 8.500M4 4v4.500h4.500M12 8v4l3 2"/></symbol>
+    <symbol id="i-gallery" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM3 9h18M6 7h.01M8.500 7h.01M7 16l3-3 2 2 3-3 3 4"/></symbol>
     <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h11v11H9zM15 9V4H4v11h5"/></symbol>
@@ -29,8 +30,9 @@
     <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M4 20h16"/></symbol>
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></symbol>
     <symbol id="i-external" viewBox="0 0 24 24"><path d="M13 5h6v6M19 5l-8 8M17 14v5H5V7h5"/></symbol>
-    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol>
-    <symbol id="i-record" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/></symbol>
+    <symbol id="leaf-oval" viewBox="0 0 32 32"><path fill-rule="evenodd" d="M16 1c7 5 10 10 10 16 0 5-4 9-9 10v4h-2v-4c-5-1-9-5-9-10C6 11 9 6 16 1zm-.5 7v7l-4-3 4 5v5l-5-4 5 6h1l5-6-5 4v-5l4-5-4 3V8z"/></symbol>
+    <symbol id="leaf-maple" viewBox="0 0 32 32"><path d="M16 1l3 6 4-2-1 8 4-4 1 3 4-1-2 5 2 2-8 5 1 3-7-1v7h-2v-7l-7 1 1-3-8-5 2-2-2-5 4 1 1-3 4 4-1-8 4 2z"/></symbol>
+    <symbol id="leaf-oak" viewBox="0 0 32 32"><path d="M16 1c3 0 5 2 4 5 3-1 5 1 4 4-1 2-2 2-2 3 3 0 5 2 4 5-1 2-3 2-4 2 2 2 1 5-2 5-1 0-2 0-3-1v7h-2v-7c-1 1-2 1-3 1-3 0-4-3-2-5-1 0-3 0-4-2-1-3 1-5 4-5 0-1-1-1-2-3-1-3 1-5 4-4-1-3 1-5 4-5z"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
     <symbol id="i-update" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.600L20 8.500M20 4v4.500h-4.500M12 8v7M9 12.500l3 3 3-3"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.500l4.5 4.500L19 7.5"/></symbol>
@@ -38,10 +40,10 @@
   </svg>
 
   <div class="app">
+    <div class="leaves" id="leaves" aria-hidden="true"></div>
     <aside class="sidebar">
       <div class="brand"><span class="mark"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></span>CopyPaste</div>
       <nav id="nav" aria-label="Bölümler"></nav>
-      <button type="button" id="capture" class="capture" aria-pressed="false"></button>
     </aside>
 
     <main class="main">
@@ -52,6 +54,7 @@
           <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
           <input type="search" id="search" placeholder="Ara (Ctrl+F veya /)" aria-label="Kopyalananlarda ara" autocomplete="off" spellcheck="false">
         </div>
+        <button type="button" id="open-gallery" class="btn" hidden>Klasöre git</button>
         <button type="button" id="empty-trash" class="btn danger" hidden>Çöpü boşalt</button>
       </header>
       <div class="scroller" id="scroller">
@@ -83,7 +86,7 @@
         <select id="cleanup-days"></select>
       </label>
       <p class="summary" id="cleanup-summary" aria-live="polite"></p>
-      <p>Sabitlenen öğeler korunur. Silinenler git geçmişinden de kalıcı olarak silinir; bu işlem geri alınamaz.</p>
+      <p>Sabitlenen öğeler korunur. Silme işlemi geri alınamaz.</p>
       <div class="row end">
         <button class="btn" value="cancel" autofocus>Vazgeç</button>
         <button class="btn danger solid" value="ok" id="cleanup-ok">Temizle</button>
@@ -91,7 +94,16 @@
     </form>
   </dialog>
 
+  <dialog id="viewer" aria-labelledby="viewer-title">
+    <header>
+      <div><h2 id="viewer-title"></h2><p id="viewer-info" class="muted"></p></div>
+      <div class="row" id="viewer-actions"></div>
+    </header>
+    <iframe id="viewer-page" sandbox="allow-popups" referrerpolicy="no-referrer" title="Kayıtlı sayfa"></iframe>
+  </dialog>
+
   <script src="mock.js"></script>
+  <script src="leaves.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

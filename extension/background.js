@@ -1,22 +1,28 @@
 import { MAX_MEDIA, detectType, hostOf, isHttpUrl, statusToState, pairError } from './lib.js';
+import { capturePage } from './page.js';
 import { addItem, pendingItems, pendingCount, updateItem, prune } from './db.js';
 
 const APP = 'http://127.0.0.1:47615';
 const MENU = 'copypaste-save';
+const PAGE_MENU = 'copypaste-page';
 const local = chrome.storage.local;
 const enc = new TextEncoder();
 
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.removeAll(() => chrome.contextMenus.create({
-    id: MENU, title: "CopyPaste'e kaydet", contexts: ['image', 'video', 'link', 'selection'],
-    documentUrlPatterns: ['http://*/*', 'https://*/*'],
-  }));
+  chrome.contextMenus.removeAll(() => {
+    const documentUrlPatterns = ['http://*/*', 'https://*/*'];
+    chrome.contextMenus.create({ id: MENU, title: "CopyPaste'e kaydet", contexts: ['image', 'video', 'link', 'selection'], documentUrlPatterns });
+    chrome.contextMenus.create({ id: PAGE_MENU, title: 'Sayfayı Site Galerisi’ne kaydet', contexts: ['page'], documentUrlPatterns });
+  });
   attachOpenTabs().catch(console.error);
   flush();
 });
 chrome.runtime.onStartup.addListener(() => { prune().catch(console.error); flush(); });
 chrome.alarms.onAlarm.addListener(() => flush());
-chrome.contextMenus.onClicked.addListener((info, tab) => { if (info.menuItemId === MENU) saveFromMenu(info, tab).catch(console.error); });
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === MENU) saveFromMenu(info, tab).catch(console.error);
+  else if (info.menuItemId === PAGE_MENU && tab) savePage(tab.id);
+});
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id || !msg) return false;
@@ -25,6 +31,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.kind === 'capture' && sender.tab) job = capture(msg.data, sender);
   else if (msg.kind === 'flush' && fromPopup) job = flush();
   else if (msg.kind === 'pair' && fromPopup) job = pair();
+  else if (msg.kind === 'page' && fromPopup && Number.isInteger(msg.tabId)) job = savePage(msg.tabId);
   else return false;
   job.then(() => reply({ ok: true }), (e) => reply({ ok: false, error: String(e) }));
   return true;
@@ -199,6 +206,43 @@ async function drain() {
   }
   await touch();
   await updateBadge();
+}
+
+// ---------- Site Galerisi ----------
+
+let saving = false;
+async function savePage(tabId) {
+  if (saving) return;
+  saving = true;
+  const report = (state, text) => local.set({ page: { state, text, at: Date.now() } });
+  const keep = setInterval(() => chrome.runtime.getPlatformInfo(), 20000);
+  try {
+    await report('busy', 'Kaydediliyor…');
+    await chrome.action.setBadgeBackgroundColor({ color: '#6d5dfc' });
+    await chrome.action.setBadgeText({ text: '…' });
+    const { token } = await local.get('token');
+    if (!token) throw new Error('Önce eklentiyi CopyPaste uygulamasına bağlayın');
+    if (!await ping()) throw new Error('CopyPaste uygulaması kapalı');
+    const headers = { Authorization: `Bearer ${token}` };
+    const { html, title, url, preview } = await capturePage(tabId);
+    const res = await fetch(`${APP}/v1/pages?meta=${encodeURIComponent(JSON.stringify({ url: url.slice(0, 4096), title: title.slice(0, 300) }))}`,
+      { method: 'POST', headers: { ...headers, 'Content-Type': 'text/html' }, body: new Blob([html]) });
+    const body = await res.json().catch(() => null);
+    if (res.status === 404) throw new Error('CopyPaste uygulamasını güncelleyin');
+    if (!res.ok) throw new Error(body?.error || `HTTP ${res.status}`);
+    if (preview) await fetch(`${APP}/v1/pages/${body.id}/preview`, { method: 'POST', headers: { ...headers, 'Content-Type': 'image/jpeg' }, body: preview }).catch(() => {});
+    await report('ok', 'Galeriye kaydedildi');
+    await chrome.action.setBadgeBackgroundColor({ color: '#15703a' });
+    await chrome.action.setBadgeText({ text: '✓' });
+    setTimeout(updateBadge, 5000);
+  } catch (e) {
+    const text = /Cannot access|cannot be scripted|No tab|Missing host/i.test(e.message) ? 'Bu sayfaya erişilemiyor' : e.message;
+    await report('error', text);
+    await notice(`Sayfa kaydedilemedi: ${text}.`);
+  } finally {
+    clearInterval(keep);
+    saving = false;
+  }
 }
 
 let pairing = null;
