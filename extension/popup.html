@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>CopyPaste</title>
+<link rel="stylesheet" href="popup.css">
+<script type="module" src="popup.js"></script>
+</head>
+<body>
+<header>
+  <h1>CopyPaste</h1>
+  <span id="status" role="status">Denetleniyor…</span>
+  <button id="pair" class="primary" hidden>Bağlan</button>
+</header>
+<p id="notice" role="alert" hidden><span></span><button id="dismiss">Kapat</button></p>
+<input id="search" type="search" placeholder="Geçmişte ara" aria-label="Geçmişte ara">
+<nav id="tabs" aria-label="Tür">
+  <button data-type="" aria-pressed="true">Tümü</button>
+  <button data-type="text" aria-pressed="false">Metin</button>
+  <button data-type="link" aria-pressed="false">Bağlantı</button>
+  <button data-type="image" aria-pressed="false">Görsel</button>
+  <button data-type="video" aria-pressed="false">Video</button>
+</nav>
+<main><ul id="list"></ul><p id="empty" hidden></p></main>
+<footer>
+  <label><input type="checkbox" role="switch" id="capture"> Yakalama açık</label>
+  <label><input type="checkbox" role="switch" id="site"> Bu sitede yakalama</label>
+  <button id="clear">Geçmişi temizle</button>
+  <div id="confirm" hidden>
+    <span>Eklentideki tüm geçmiş, gönderilmeyenler de dahil silinsin mi?</span>
+    <button id="yes" class="danger">Sil</button>
+    <button id="no">Vazgeç</button>
+  </div>
+</footer>
+
+<template id="i-copy"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 5V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg></template>
+<template id="i-download"><svg viewBox="0 0 24 24"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg></template>
+<template id="i-open"><svg viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></template>
+<template id="i-delete"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></template>
+</body>
+</html>

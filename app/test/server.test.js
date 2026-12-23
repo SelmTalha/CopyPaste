@@ -1,0 +1,119 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+const { createServer } = require('../src/main/server');
+const { openSettings } = require('../src/main/settings');
+
+const ORIGIN = 'chrome-extension://abcdefghijklmnop';
+
+async function setup(t, { allow = async () => true, max = 1000 } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cp-srv-'));
+  const settings = openSettings(dir);
+  const added = [];
+  const store = { add: async (input) => { added.push(input); return { item: { id: `id${added.length}` }, duplicate: false }; } };
+  const server = createServer({ store, settings, version: '9.9', port: 0, getMaxBytes: () => max, confirmPair: (o) => allow(o) });
+  const port = await server.start();
+  t.after(async () => { await server.stop(); fs.rmSync(dir, { recursive: true, force: true }); });
+
+  const req = (method, url, { headers = {}, body, chunked, origin = ORIGIN, token } = {}) => new Promise((resolve, reject) => {
+    const h = { ...headers };
+    if (origin) h.origin = origin;
+    if (token) h.authorization = `Bearer ${token}`;
+    if (body && !chunked) h['content-length'] = Buffer.byteLength(body);
+    const r = http.request({ host: '127.0.0.1', port, method, path: url, headers: h, agent: false }, (res) => {
+      let data = '';
+      res.on('data', (c) => { data += c; });
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: data && JSON.parse(data) }));
+    });
+    r.on('error', reject);
+    if (chunked) { for (const part of body) r.write(part); r.end(); } else r.end(body);
+  });
+  const pair = async () => (await req('POST', '/v1/pair')).body.token;
+  const postText = (token, extra = {}, opts = {}) =>
+    req('POST', '/v1/items/text', { token, body: JSON.stringify({ text: 'merhaba', type: 'text', ...extra }), ...opts });
+  return { req, pair, postText, added, settings };
+}
+
+const media = (meta) => `/v1/items/media?meta=${encodeURIComponent(JSON.stringify(meta))}`;
+
+test('host, origin and token checks', async (t) => {
+  const { req, pair, postText, added } = await setup(t);
+  assert.equal((await req('GET', '/v1/ping', { headers: { host: 'evil.example' } })).status, 403);
+  assert.equal((await req('GET', '/v1/ping', { origin: 'https://evil.example' })).status, 403);
+  assert.deepEqual((await req('GET', '/v1/ping', { origin: null })).body, { app: 'CopyPaste', version: '9.9' });
+  const pre = await req('OPTIONS', '/v1/items/text');
+  assert.equal(pre.status, 204);
+  assert.equal(pre.headers['access-control-allow-origin'], ORIGIN);
+  assert.equal(pre.headers['access-control-allow-private-network'], 'true');
+  assert.equal((await postText(undefined)).status, 401);
+  assert.equal((await postText('0'.repeat(64))).status, 401);
+  const token = await pair();
+  assert.equal((await postText(token, {}, { origin: 'chrome-extension://other' })).status, 401);
+  assert.equal((await postText(token, {}, { origin: null })).status, 401);
+  assert.equal(added.length, 0);
+});
+
+test('pairing stores an origin-bound token; one dialog at a time', async (t) => {
+  let release;
+  const { req, settings } = await setup(t, { allow: () => new Promise((r) => { release = r; }) });
+  assert.equal((await req('POST', '/v1/pair', { origin: null })).status, 403);
+  const first = req('POST', '/v1/pair');
+  while (!release) await new Promise((r) => setTimeout(r, 5));
+  assert.equal((await req('POST', '/v1/pair')).status, 409);
+  release(true);
+  const { body } = await first;
+  assert.match(body.token, /^[0-9a-f]{64}$/);
+  assert.equal(settings.get().tokens[0].origin, ORIGIN);
+  assert.ok(!JSON.stringify(settings.public()).includes(body.token));
+});
+
+test('denial starts a cooldown for that origin', async (t) => {
+  let asked = 0;
+  const { req } = await setup(t, { allow: async () => { asked++; return false; } });
+  assert.equal((await req('POST', '/v1/pair')).status, 403);
+  assert.equal((await req('POST', '/v1/pair')).status, 429);
+  assert.equal(asked, 1);
+});
+
+test('text and media posts are validated and normalised', async (t) => {
+  const { req, pair, postText, added } = await setup(t);
+  const token = await pair();
+  const res = await postText(token, { source: { url: 'javascript:alert(1)', pageTitle: 'x'.repeat(900) } });
+  assert.deepEqual(res.body, { id: 'id1', duplicate: false });
+  assert.equal(added[0].source.url, undefined);
+  assert.equal(added[0].source.pageTitle.length, 500);
+  assert.equal(added[0].source.via, 'extension');
+  assert.equal((await postText(token, { type: 'file' })).status, 400);
+
+  const meta = { type: 'image', mime: 'image/png', fileName: '../a.png', source: { mediaUrl: 'https://x.test/a.png' } };
+  assert.equal((await req('POST', media(meta), { token, body: Buffer.from([1, 2, 3]) })).status, 200);
+  assert.equal(added[1].ext, 'png');
+  assert.equal(added[1].fileName, '.._a.png');
+  assert.equal(added[1].content.length, 3);
+  assert.equal(added[1].source.app, 'chrome.exe');
+  assert.equal((await req('POST', media({ type: 'image', mime: 'text/html' }), { token, body: 'x' })).status, 415);
+});
+
+test('oversize body gives 413, declared or chunked', async (t) => {
+  const { req, pair, added } = await setup(t, { max: 100 });
+  const token = await pair();
+  const url = media({ type: 'video', mime: 'video/mp4' });
+  assert.equal((await req('POST', url, { token, body: Buffer.alloc(101) })).status, 413);
+  const parts = Array.from({ length: 5 }, () => Buffer.alloc(60));
+  assert.equal((await req('POST', url, { token, body: parts, chunked: true })).status, 413);
+  assert.equal(added.length, 0);
+});
+
+test('paused returns 423', async (t) => {
+  const { pair, postText, settings, added } = await setup(t);
+  const token = await pair();
+  settings.set({ paused: true });
+  const res = await postText(token);
+  assert.equal(res.status, 423);
+  assert.ok(res.body.error);
+  assert.equal(added.length, 0);
+});

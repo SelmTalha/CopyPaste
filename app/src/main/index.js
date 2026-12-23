@@ -1,0 +1,234 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const electron = require('electron');
+const { app, BrowserWindow, Menu, Tray, Notification, nativeImage, globalShortcut, dialog, session } = electron;
+const { openStore } = require('../store');
+const { createClipboard, clearExports } = require('../clipboard');
+const { createServer } = require('./server');
+const { createCleanup } = require('./cleanup');
+const { openSettings, validatePatch } = require('./settings');
+const { registerScheme, handleClip } = require('./protocol');
+const { registerIpc } = require('./ipc');
+
+if (process.env.COPYPASTE_DATA_DIR) {
+  const dir = path.resolve(process.env.COPYPASTE_DATA_DIR);
+  fs.mkdirSync(dir, { recursive: true });
+  app.setPath('userData', dir);
+}
+const PORT = Number(process.env.COPYPASTE_PORT) || 47615;
+const PAGE = path.join(__dirname, '..', 'renderer', 'index.html');
+const asset = (name) => path.join(__dirname, 'assets', name);
+const logError = (what, err) => console.error(what, err?.name || 'Error', err?.code || ''); // pano içeriği loglanmaz
+
+let win = null;
+let tray = null;
+let store = null;
+let clipboard = null;
+let server = null;
+let settings = null;
+let cleanup = null;
+let notification = null; // tıklama olayı için referans tutulur
+let quitting = false;
+let cleaned = false;
+const warnings = [];
+
+function showWindow() {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+function openSection(section) {
+  if (!win) return;
+  showWindow();
+  const send = () => win.webContents.send('navigate', section);
+  if (win.webContents.isLoading()) win.webContents.once('did-finish-load', send);
+  else send();
+}
+
+const notify = (change) => win?.webContents.send('change', change);
+const getSettings = () => ({ ...settings.public(), warnings: [...warnings] });
+
+function createWindow(hidden) {
+  win = new BrowserWindow({
+    width: 1100, height: 720, minWidth: 760, minHeight: 480, show: false,
+    title: 'CopyPaste', icon: nativeImage.createFromPath(asset('icon-256.png')),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.once('ready-to-show', () => { if (!hidden) win.show(); });
+  win.on('close', (e) => {
+    if (quitting) return;
+    e.preventDefault();
+    win.hide();
+  });
+  win.loadFile(PAGE).catch((err) => logError('arayüz yüklenemedi', err));
+}
+
+function updateTray() {
+  const { paused } = settings.get();
+  tray.setToolTip(paused ? 'CopyPaste (duraklatıldı)' : 'CopyPaste');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Aç', click: showWindow },
+    { label: paused ? 'Yakalamayı sürdür' : 'Yakalamayı duraklat', click: () => trySet({ paused: !paused }) },
+    { label: 'Depolama ve temizlik…', click: () => openSection('settings') },
+    { type: 'separator' },
+    { label: 'Çıkış', click: () => app.quit() },
+  ]));
+}
+
+function createTray() {
+  const icon = nativeImage.createFromPath(asset('icon-16.png'));
+  icon.addRepresentation({ scaleFactor: 2, buffer: fs.readFileSync(asset('icon-32.png')) });
+  tray = new Tray(icon);
+  tray.on('click', showWindow);
+  updateTray();
+}
+
+function registerShortcut(accelerator) {
+  try {
+    return globalShortcut.register(accelerator, () => (win.isVisible() && win.isFocused() ? win.hide() : showWindow()));
+  } catch {
+    return false;
+  }
+}
+
+function setSettings(patch) {
+  validatePatch(patch);
+  const before = { ...settings.get() };
+  if (patch.shortcut !== undefined && (patch.shortcut !== before.shortcut || !globalShortcut.isRegistered(before.shortcut))) {
+    if (!registerShortcut(patch.shortcut)) throw new Error('Bu kısayol kaydedilemedi; başka bir uygulama kullanıyor olabilir.');
+    if (patch.shortcut !== before.shortcut) globalShortcut.unregister(before.shortcut);
+    const i = warnings.findIndex((w) => w.startsWith('Kısayol'));
+    if (i >= 0) warnings.splice(i, 1);
+  }
+  settings.set(patch);
+  const now = settings.get();
+  if (patch.paused !== undefined) clipboard.setPaused(now.paused);
+  if (patch.maxItemMB !== undefined) store.maxItemBytes = now.maxItemMB * 1024 * 1024;
+  if (patch.launchAtLogin !== undefined) {
+    app.setLoginItemSettings({
+      openAtLogin: now.launchAtLogin,
+      args: app.isPackaged ? ['--hidden'] : [`"${app.getAppPath()}"`, '--hidden'],
+    });
+  }
+  updateTray();
+  notify({ reason: 'settings' });
+  return getSettings();
+}
+
+function trySet(patch) {
+  try { setSettings(patch); } catch (err) { logError('ayar kaydedilemedi', err); }
+}
+
+async function confirmPair(origin) {
+  showWindow();
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'question',
+    title: 'CopyPaste',
+    message: 'Bir Chrome eklentisi bağlanmak istiyor',
+    detail: `${origin}\n\nBu isteği siz başlattıysanız izin verin.`,
+    buttons: ['İzin ver', 'Reddet'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (response !== 0) return false;
+  setImmediate(() => notify({ reason: 'settings' }));
+  return true;
+}
+
+function warnStorage({ totalBytes }) {
+  notify({ reason: 'storage' });
+  if (!Notification.isSupported()) return;
+  notification = new Notification({
+    title: 'CopyPaste depolama uyarısı',
+    body: `Geçmiş ${Math.round(totalBytes / 1024 / 1024)} MB yer kaplıyor. Temizlemek için tıklayın.`,
+    icon: asset('icon-256.png'),
+  });
+  notification.on('click', () => openSection('settings'));
+  notification.show();
+}
+
+async function start() {
+  const userData = app.getPath('userData');
+  const { paused, maxItemMB, shortcut } = settings.get();
+  store = await openStore(path.join(userData, 'vault'), { maxItemBytes: maxItemMB * 1024 * 1024 });
+  store.on('change', notify);
+
+  clipboard = createClipboard({ electron: { clipboard: electron.clipboard, nativeImage, ClipboardItem: electron.ClipboardItem } });
+  clipboard.on('copy', (payload) => { store.add(payload).catch((err) => logError('öğe kaydedilemedi', err)); });
+  clipboard.on('error', (err) => logError('pano hatası', err));
+
+  cleanup = createCleanup({
+    store, settings, log: logError, onWarning: warnStorage,
+    onDone: () => { clearExports(); notify({ reason: 'storage' }); },
+  });
+
+  app.setAppUserModelId('com.copypaste.app');
+  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
+  Menu.setApplicationMenu(null);
+  handleClip(store);
+  registerIpc({
+    store, settings, clipboard, cleanup, pageUrl: pathToFileURL(PAGE).href, getWindow: () => win, getSettings, setSettings,
+    revokeExtension: (origin) => { settings.revoke(origin); notify({ reason: 'settings' }); return getSettings(); },
+  });
+  createWindow(process.argv.includes('--hidden'));
+  createTray();
+  if (!registerShortcut(shortcut)) warnings.push(`Kısayol kaydedilemedi: ${shortcut}`);
+
+  await clearExports();
+  clipboard.setPaused(paused);
+  clipboard.start();
+  cleanup.start();
+  electron.powerMonitor.on('resume', () => cleanup.check());
+
+  server = createServer({
+    store, settings, version: app.getVersion(), port: PORT, confirmPair,
+    getMaxBytes: () => settings.get().maxItemMB * 1024 * 1024,
+  });
+  try {
+    await server.start();
+  } catch (err) {
+    logError('sunucu başlatılamadı', err);
+    warnings.push(`${PORT} portu açılamadı; Chrome eklentisi bağlanamaz.`);
+    notify({ reason: 'settings' });
+  }
+}
+
+async function shutdown() {
+  globalShortcut.unregisterAll();
+  try { clipboard?.stop(); } catch (err) { logError('pano durdurulamadı', err); }
+  await server?.stop();
+  await cleanup?.stop();
+  await store?.close();
+}
+
+registerScheme();
+// Hızlandırma yalnızca uygulama hazır olmadan kapatılabilir; bu yüzden ayar erken okunur.
+settings = openSettings(app.getPath('userData'));
+if (!settings.get().hardwareAcceleration) app.disableHardwareAcceleration();
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', showWindow);
+  app.on('window-all-closed', () => {});
+  app.on('before-quit', (e) => {
+    quitting = true;
+    if (cleaned) return;
+    e.preventDefault();
+    shutdown()
+      .catch((err) => logError('kapanış hatası', err))
+      .finally(() => { cleaned = true; app.quit(); });
+  });
+  app.whenReady().then(start).catch((err) => {
+    logError('başlatılamadı', err);
+    dialog.showErrorBox('CopyPaste başlatılamadı', String(err?.message || err));
+    app.quit();
+  });
+}

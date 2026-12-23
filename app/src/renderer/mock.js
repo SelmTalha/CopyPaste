@@ -1,0 +1,135 @@
+// Yalnızca tarayıcıda önizleme için: window.api yoksa bellekte sahte bir API kurar.
+(function () {
+  'use strict';
+  if (window.api) return;
+
+  const now = Date.now();
+  const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
+  const MB = 1024 * 1024;
+  const listeners = new Set();
+  const svg = (a, b) => 'data:image/svg+xml,' + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400"><rect width="640" height="400" fill="${a}"/>` +
+    `<circle cx="470" cy="110" r="55" fill="#fff" opacity=".8"/><path d="M0 400L210 180L360 330L450 250L640 400Z" fill="${b}"/></svg>`);
+
+  let seq = 0;
+  function item(type, age, extra) {
+    seq += 1;
+    const at = now - age;
+    const text = extra.text;
+    return Object.assign({
+      id: new Date(at).toISOString().replace(/[-:.Z]/g, '') + '-' + (0xa1b200 + seq).toString(16),
+      type, createdAt: at, lastUsedAt: at, hash: 'mock' + seq,
+      size: text ? new TextEncoder().encode(text).length : 1024,
+      mime: 'text/plain', ext: 'txt',
+      title: (text || extra.fileName || '').slice(0, 120),
+      source: { app: 'chrome.exe', via: 'desktop' }, pinned: false, deletedAt: null
+    }, extra);
+  }
+  const web = (url, pageTitle, mediaUrl) => ({ app: 'chrome.exe', url, pageTitle, mediaUrl, via: 'extension' });
+  const app = (name) => ({ app: name, via: 'desktop' });
+
+  let items = [
+    item('text', 3 * MIN, { text: 'Toplantı notları:\n- Sürüm planı cuma günü netleşecek\n- Arayüz testleri pazartesi başlıyor\n- Geri bildirimleri tek dosyada topla', source: app('notepad.exe') }),
+    item('link', 12 * MIN, { text: 'https://developer.mozilla.org/tr/docs/Web/CSS', title: 'CSS: Basamaklı Stil Şablonları', source: web('https://developer.mozilla.org/tr/docs/Web/CSS', 'MDN Web Docs') }),
+    item('image', 40 * MIN, { mockUrl: svg('#8fb8de', '#35586c'), fileName: 'dag-manzarasi.png', title: 'dag-manzarasi.png', mime: 'image/png', ext: 'png', width: 640, height: 400, size: 482133, pinned: true, source: web('https://ornek.com/galeri', 'Fotoğraf galerisi', 'https://ornek.com/dag.png') }),
+    item('text', 2 * HOUR, { text: 'git log --oneline --graph --all', source: app('WindowsTerminal.exe'), pinned: true }),
+    item('video', 3 * HOUR, { fileName: 'tanitim.mp4', title: 'tanitim.mp4', mime: 'video/mp4', ext: 'mp4', size: 190 * MB, source: web('https://ornek.com/video', 'Tanıtım videosu', 'https://ornek.com/tanitim.mp4') }),
+    item('file', 5 * HOUR, { fileName: 'butce-2026.xlsx', title: 'butce-2026.xlsx', originalPath: 'C:\\Belgeler\\butce-2026.xlsx', ext: 'xlsx', mime: 'application/octet-stream', size: 84213, source: app('explorer.exe') }),
+    item('text', 26 * HOUR, { text: 'Merhaba Ayşe,\n\nRaporun son halini ekte gönderiyorum. Uygun olduğunda göz atabilir misin?\n\nTeşekkürler.', source: app('outlook.exe') }),
+    item('image', 28 * HOUR, { mockUrl: svg('#f2c9a0', '#a0522d'), title: 'Ekran görüntüsü', mime: 'image/png', ext: 'png', width: 1920, height: 1080, size: 1240000, source: app('SnippingTool.exe') }),
+    item('link', 30 * HOUR, { text: 'https://github.com/isomorphic-git/isomorphic-git', title: 'isomorphic-git deposu', source: web('https://github.com/isomorphic-git/isomorphic-git', 'GitHub') }),
+    item('video', 4 * DAY, { fileName: 'toplanti-kaydi.mkv', title: 'toplanti-kaydi.mkv', originalPath: 'D:\\Kayitlar\\toplanti-kaydi.mkv', mime: 'video/x-matroska', ext: 'mkv', size: 734 * MB, contentMissing: true, source: app('explorer.exe') }),
+    item('text', 4 * DAY + HOUR, { text: 'const toplam = dizi.reduce((a, b) => a + b, 0);', source: app('Code.exe') }),
+    item('video', 5 * DAY, { fileName: 'ekran-kaydi.mp4', title: 'ekran-kaydi.mp4', mime: 'video/mp4', ext: 'mp4', size: 1400 * MB, source: app('explorer.exe') }),
+    item('file', 6 * DAY, { fileName: 'sozlesme-taslagi.pdf', title: 'sozlesme-taslagi.pdf', ext: 'pdf', mime: 'application/pdf', size: 23 * MB, source: app('explorer.exe') }),
+    item('image', 9 * DAY, { mockUrl: svg('#b9d8b0', '#3f6b3a'), title: 'orman.jpg', fileName: 'orman.jpg', mime: 'image/jpeg', ext: 'jpg', width: 1280, height: 800, size: 356000, source: web('https://ornek.org/doga', 'Doğa yazıları') }),
+    item('text', 10 * DAY, { text: 'Eski adres: Lale Sokak No: 5, Kadıköy', deletedAt: now - DAY })
+  ];
+
+  const settings = { paused: false, launchAtLogin: false, hardwareAcceleration: false, shortcut: 'CommandOrControl+Shift+V', maxItemMB: 200,
+    retentionDays: 3, cleanupTime: '03:00', storageWarnMB: 2048, lastCleanupAt: null,
+    connectedExtensions: [{ origin: 'chrome-extension://ornekeklentikimligi', createdAt: now - 6 * DAY }], warnings: [] };
+  const commits = items.map((it, i) => ({ oid: (i + 1).toString(16).padStart(2, '0').repeat(20), message: 'add: ' + it.type + ' ' + it.id, timestamp: Math.floor(it.createdAt / 1000) }));
+
+  function atCleanupTime(offsetDays) {
+    const [h, m] = settings.cleanupTime.split(':').map(Number);
+    const date = new Date();
+    date.setDate(date.getDate() + offsetDays);
+    date.setHours(h, m, 0, 0);
+    return date.getTime();
+  }
+  settings.lastCleanupAt = atCleanupTime(atCleanupTime(0) <= now ? 0 : -1);
+
+  const clone = (v) => JSON.parse(JSON.stringify(v));
+  const find = (id) => items.find((i) => i.id === id);
+  const emit = (reason, id) => listeners.forEach((cb) => cb({ reason, id }));
+  const need = (id) => { const it = find(id); if (!it) throw new Error('Öğe bulunamadı'); return it; };
+  const bytesOf = (list) => list.reduce((s, i) => s + (i.contentMissing ? 0 : i.size), 0);
+  const group = (list) => ({ items: list.length, bytes: bytesOf(list) });
+
+  function expired(days) {
+    const before = Date.now() - days * DAY + (days ? 0 : 1);
+    return items.filter((i) => i.deletedAt ? i.deletedAt < before : !i.pinned && i.lastUsedAt < before);
+  }
+  function stats() {
+    const live = items.filter((i) => !i.deletedAt);
+    const bytes = bytesOf(live);
+    const gitBytes = Math.round(bytesOf(items) * 0.45);
+    const byType = {};
+    for (const type of ['text', 'link', 'image', 'video', 'file']) byType[type] = group(live.filter((i) => i.type === type));
+    return { items: live.length, bytes, gitBytes, totalBytes: bytes + gitBytes, byType,
+      trash: group(items.filter((i) => i.deletedAt)), pinned: group(live.filter((i) => i.pinned)) };
+  }
+
+  window.api = {
+    async list({ type, query, trash = false, pinned, limit = 100, offset = 0 } = {}) {
+      const q = (query || '').toLocaleLowerCase('tr');
+      const all = items.filter((i) => !!i.deletedAt === trash && (!type || i.type === type) &&
+        (pinned === undefined || i.pinned === pinned) &&
+        (!q || [i.title, i.text, i.fileName, i.source.url, i.source.pageTitle].join(' ').toLocaleLowerCase('tr').includes(q)))
+        .sort((a, b) => b.lastUsedAt - a.lastUsedAt);
+      return { items: clone(all.slice(offset, offset + limit)), total: all.length };
+    },
+    async get(id) { const it = find(id); return it ? clone(it) : null; },
+    async readText(id) { return need(id).text || ''; },
+    async counts() {
+      const live = items.filter((i) => !i.deletedAt);
+      const c = { all: live.length, text: 0, link: 0, image: 0, video: 0, file: 0, pinned: 0, trash: items.length - live.length };
+      live.forEach((i) => { c[i.type] += 1; if (i.pinned) c.pinned += 1; });
+      return c;
+    },
+    async stats() { return stats(); },
+    async log({ limit = 100 } = {}) { return commits.slice(0, limit); },
+    async copy(id) { need(id).lastUsedAt = Date.now(); emit('touch', id); },
+    async pin(id, value) { need(id).pinned = value; emit('pin', id); },
+    async trash(id) { need(id).deletedAt = Date.now(); emit('trash', id); },
+    async restore(id) { need(id).deletedAt = null; emit('restore', id); },
+    async purge(ids) { items = items.filter((i) => ids === 'trash' ? !i.deletedAt : !ids.includes(i.id)); emit('purge'); },
+    async saveAs() {},
+    async reveal() {},
+    async openUrl(url) { window.open(url, '_blank', 'noopener'); },
+    async getSettings() { return clone(settings); },
+    async setSettings(patch) { Object.assign(settings, patch); emit('settings'); return clone(settings); },
+    async revokeExtension(origin) { settings.connectedExtensions = settings.connectedExtensions.filter((e) => e.origin !== origin); },
+    async storage() {
+      const s = stats();
+      const limitBytes = settings.storageWarnMB * MB;
+      return Object.assign(s, { limitBytes, over: s.totalBytes >= limitBytes,
+        nextCleanupAt: settings.retentionDays ? atCleanupTime(atCleanupTime(0) > Date.now() ? 0 : 1) : null,
+        lastCleanupAt: settings.lastCleanupAt, retentionDays: settings.retentionDays });
+    },
+    async cleanupPreview(days) { const list = expired(days); return { count: list.length, bytes: bytesOf(list) }; },
+    async runCleanup(days) {
+      const list = expired(days);
+      const gone = new Set(list.map((i) => i.id));
+      items = items.filter((i) => !gone.has(i.id));
+      settings.lastCleanupAt = Date.now();
+      emit('purge');
+      return { count: list.length, bytes: bytesOf(list) };
+    },
+    async hideWindow() {},
+    async openExtensionFolder() {},
+    onChange(cb) { listeners.add(cb); return () => listeners.delete(cb); },
+    onNavigate() { return () => {}; }
+  };
+}());
