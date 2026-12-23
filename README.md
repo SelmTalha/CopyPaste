@@ -36,11 +36,11 @@ Ayarlar > Görünüm: Sistem, Açık, Koyu, Neon Yeşil ve Yılbaşı.
 
 **Chrome eklentisi** (henüz mağazada değil):
 
-1. CopyPaste'te **Ayarlar > Bağlı eklentiler > Yolu kopyala**'ya bas.
-2. `chrome://extensions` sayfasında **Geliştirici modu**'nu aç, **Paketlenmemiş öğe yükle**'ye bas, yolu yapıştırıp klasörü seç.
+1. CopyPaste'te **Ayarlar > Bağlı eklentiler > Eklentiyi indir**'e bas ve kaydedilecek yeri seç. Orada `CopyPaste-Eklentisi` klasörü oluşur.
+2. `chrome://extensions` sayfasında **Geliştirici modu**'nu aç, **Paketlenmemiş öğe yükle**'ye bas ve bu klasörü seç.
 3. Eklenti simgesine tıkla, **Bağlan** de ve uygulamadaki onayı kabul et. Açık sekmeleri yenile.
 
-Bu adımlar bir kez yapılır; eklentinin yeni sürümleri uygulamayla birlikte gelir (Chrome'u yeniden başlat).
+Klasörü silme; Chrome eklentiyi oradan çalıştırır. Uygulama güncellenince bu klasör de yenilenir (sonra Chrome'u yeniden başlat).
 
 ## Gizlilik
 

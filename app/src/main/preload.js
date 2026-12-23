@@ -2,7 +2,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const methods = ['list', 'get', 'readText', 'counts', 'stats', 'log', 'copy', 'pin', 'trash', 'restore', 'purge',
-  'saveAs', 'reveal', 'openUrl', 'getSettings', 'setSettings', 'revokeExtension', 'hideWindow', 'openExtensionFolder', 'copyExtensionPath',
+  'saveAs', 'reveal', 'openUrl', 'getSettings', 'setSettings', 'revokeExtension', 'hideWindow', 'openExtensionFolder', 'copyExtensionPath', 'saveExtension',
   'updateState', 'updateCheck', 'updateDownload', 'updateInstall',
   'storage', 'cleanupPreview', 'runCleanup'];
 const api = Object.fromEntries(methods.map((m) => [m, (...args) => ipcRenderer.invoke(`api:${m}`, ...args)]));

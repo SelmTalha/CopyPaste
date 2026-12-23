@@ -11,6 +11,7 @@ const { createCleanup } = require('./cleanup');
 const { openSettings, validatePatch } = require('./settings');
 const { registerScheme, handleClip } = require('./protocol');
 const { createUpdater } = require('./updater');
+const { refreshExtension, isOurs } = require('./extension-copy');
 const { registerIpc } = require('./ipc');
 
 if (process.env.COPYPASTE_DATA_DIR) {
@@ -59,7 +60,10 @@ function openSection(section) {
 }
 
 const notify = (change) => win?.webContents.send('change', change);
-const getSettings = () => ({ ...settings.public(), warnings: [...warnings] });
+const extensionSource = () => (app.isPackaged ? path.join(process.resourcesPath, 'extension') : path.join(app.getAppPath(), '..', 'extension'));
+// Kullanıcı kopyayı silmişse arayüz ve düğmeler uygulamayla gelen klasöre döner.
+const extensionCopy = () => { const dir = settings.get().extensionCopy; return dir && isOurs(dir) ? dir : null; };
+const getSettings = () => ({ ...settings.public(), extensionCopy: extensionCopy(), warnings: [...warnings] });
 
 function createWindow(hidden) {
   const { theme } = settings.get();
@@ -202,13 +206,14 @@ async function start() {
     onChange: () => notify({ reason: 'update' }), onAvailable: announceUpdate,
   });
   registerIpc({
-    updater,    store, settings, clipboard, cleanup, pageUrl: pathToFileURL(PAGE).href, getWindow: () => win, getSettings, setSettings,
+    updater, extensionSource, extensionCopy, store, settings, clipboard, cleanup, pageUrl: pathToFileURL(PAGE).href, getWindow: () => win, getSettings, setSettings,
     revokeExtension: (origin) => { settings.revoke(origin); notify({ reason: 'settings' }); return getSettings(); },
   });
   createWindow(process.argv.includes('--hidden'));
   createTray();
   if (!registerShortcut(shortcut)) warnings.push(`Kısayol kaydedilemedi: ${shortcut}`);
 
+  refreshExtension(extensionSource(), extensionCopy()).catch((err) => logError('eklenti kopyası yenilenemedi', err));
   await clearExports();
   clipboard.setPaused(paused);
   clipboard.start();

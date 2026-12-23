@@ -78,7 +78,7 @@ Medya protokolü: `clip://content/<id>` – Range destekli içerik. Pencere: con
 list(opts), get(id), readText(id), counts(), stats(), log(opts)
 copy(id), pin(id,bool), trash(id), restore(id), purge(ids|'trash'), saveAs(id), reveal(id), openUrl(url)
 getSettings(), setSettings(patch)   // tokens yerine { connectedExtensions: [{origin,createdAt}] } döner
-revokeExtension(origin), hideWindow(), openExtensionFolder(), copyExtensionPath()
+revokeExtension(origin), hideWindow(), openExtensionFolder(), copyExtensionPath(), saveExtension()   // main/extension-copy.js
 updateState(), updateCheck(), updateDownload(), updateInstall()   // main/updater.js; değişince onChange({reason:'update'})
 onChange(cb)                        // -> aboneliği kaldıran fonksiyon
 ```

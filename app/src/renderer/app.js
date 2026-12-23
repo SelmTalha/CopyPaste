@@ -955,6 +955,15 @@
       el('div', { class: 'row end' }, button('Şimdi temizle', 'trash', cleanNow, { class: 'btn danger', id: 'clean-now' })));
   }
 
+  async function saveExtension() {
+    try {
+      const dir = await api.saveExtension();
+      if (!dir) return;
+      toast('Eklenti kaydedildi: ' + dir);
+      if (state.section === 'settings') loadSettings();
+    } catch (err) { fail('Eklenti kaydedilemedi', err); }
+  }
+
   async function loadSettings() {
     const mine = ++generation;
     try {
@@ -1007,13 +1016,15 @@
             : [el('p', { class: 'muted', text: 'Bağlı eklenti yok.' })]),
           el('h3', { text: 'Eklentiyi kur' }),
           el('ol', { class: 'guide' },
-            el('li', { text: 'Aşağıdaki düğmeyle eklentinin yolunu kopyalayın.' }),
+            el('li', { text: 'Eklentiyi indir\'e basın ve kaydedilecek yeri seçin. Orada CopyPaste-Eklentisi klasörü oluşur.' }),
             el('li', { text: 'Chrome\'da chrome://extensions adresini açın ve sağ üstten Geliştirici modu\'nu açın.' }),
-            el('li', { text: 'Paketlenmemiş öğe yükle\'ye basın, yolu yapıştırıp Enter\'a basın ve klasörü seçin.' }),
-            el('li', { text: 'Eklenti simgesinden Bağlan\'a basın. Sonraki sürümler uygulamayla birlikte gelir; Chrome\'u yeniden başlatmanız yeterlidir.' })),
+            el('li', { text: 'Paketlenmemiş öğe yükle\'ye basın ve CopyPaste-Eklentisi klasörünü seçin.' }),
+            el('li', { text: 'Eklenti simgesinden Bağlan\'a basın. Klasörü silmeyin; Chrome eklentiyi oradan çalıştırır.' })),
+          settings.extensionCopy && el('p', { class: 'muted', text: 'İndirildiği yer: ' + settings.extensionCopy }),
           el('div', { class: 'row' },
-            button('Yolu kopyala', 'copy', () => run(() => api.copyExtensionPath(), 'Eklenti yolu kopyalandı', 'Yol kopyalanamadı'), { class: 'btn primary' }),
-            button('Klasörü aç', 'folder', () => run(() => api.openExtensionFolder(), 'Klasör açıldı', 'Klasör açılamadı'))))));
+            button(settings.extensionCopy ? 'Yeniden indir' : 'Eklentiyi indir', 'save', saveExtension, { class: 'btn primary', id: 'extension-save' }),
+            button('Klasörü aç', 'folder', () => run(() => api.openExtensionFolder(), 'Klasör açıldı', 'Klasör açılamadı')),
+            button('Yolu kopyala', 'copy', () => run(() => api.copyExtensionPath(), 'Eklenti yolu kopyalandı', 'Yol kopyalanamadı'))))));
       scroller.scrollTop = top;
       if (focusedId && $(focusedId)) $(focusedId).focus({ preventScroll: true });
     } catch (err) {

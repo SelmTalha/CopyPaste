@@ -1,5 +1,9 @@
 # Sürüm notları
 
+## 1.2.1
+- **Eklentiyi indir:** eklenti klasörünü istediğin yere kaydet, Chrome'da o klasörü seç
+- Uygulama güncellenince indirdiğin eklenti klasörü de yenilenir
+
 ## 1.2.0
 - **Uygulama içi güncelleme:** yeni Güncelleme sekmesinden denetle, indir ve kur; yeni sürüm çıkınca bildirim gelir
 - İndirilen güncelleme doğrulanmadan kurulmaz; geçmişin ve ayarların korunur

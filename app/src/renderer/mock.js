@@ -131,6 +131,7 @@
     async hideWindow() {},
     async openExtensionFolder() {},
     async copyExtensionPath() {},
+    async saveExtension() { settings.extensionCopy = 'C:\\Users\\Ornek\\Downloads\\CopyPaste-Eklentisi'; return settings.extensionCopy; },
     async updateState() { return clone(update); },
     async updateCheck() {},
     async updateDownload() { Object.assign(update, { status: 'ready', percent: 100 }); emit('update'); },

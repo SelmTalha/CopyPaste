@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { app, ipcMain, dialog, shell } = require('electron');
 const { ID_RE } = require('./protocol');
+const { saveExtension } = require('./extension-copy');
 
 const TYPES = ['text', 'link', 'image', 'video', 'file'];
 const READ_TEXT_CAP = 5 * 1024 * 1024;
@@ -15,7 +16,7 @@ function safeName(name, ext) {
   return base.toLowerCase().endsWith(e.toLowerCase()) ? base : base + e;
 }
 
-function registerIpc({ updater, store, settings, clipboard, cleanup, pageUrl, getWindow, getSettings, setSettings, revokeExtension }) {
+function registerIpc({ updater, extensionSource, extensionCopy, store, settings, clipboard, cleanup, pageUrl, getWindow, getSettings, setSettings, revokeExtension }) {
   const handle = (name, fn) => ipcMain.handle(`api:${name}`, (event, ...args) => {
     const frame = event.senderFrame;
     if (!frame || frame !== getWindow()?.webContents.mainFrame || frame.url.split(/[?#]/)[0] !== pageUrl) {
@@ -131,7 +132,18 @@ function registerIpc({ updater, store, settings, clipboard, cleanup, pageUrl, ge
     if (typeof origin !== 'string') throw new Error('Geçersiz istek');
     return revokeExtension(origin);
   });
-  const extensionDir = () => (app.isPackaged ? path.join(process.resourcesPath, 'extension') : path.join(app.getAppPath(), '..', 'extension'));
+  const extensionDir = () => extensionCopy() || extensionSource();
+  handle('saveExtension', async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(getWindow(), {
+      title: 'Eklenti nereye kaydedilsin?', buttonLabel: 'Buraya kaydet',
+      defaultPath: app.getPath('downloads'), properties: ['openDirectory', 'createDirectory'],
+    });
+    if (canceled || !filePaths[0]) return null;
+    const dir = await saveExtension(extensionSource(), filePaths[0]);
+    settings.setExtensionCopy(dir);
+    shell.showItemInFolder(dir);
+    return dir;
+  });
   handle('copyExtensionPath', () => clipboard.write({ item: { type: 'text', text: extensionDir() } })); // geçmişe eklenmez
   handle('updateState', () => updater.state());
   handle('updateCheck', () => updater.check());
