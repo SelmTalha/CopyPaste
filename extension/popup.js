@@ -4,12 +4,18 @@ import { allItems, deleteItem, clearItems } from './db.js';
 const APP = 'http://127.0.0.1:47615';
 const local = chrome.storage.local;
 const $ = (id) => document.getElementById(id);
-const TYPE_NAMES = { text: 'Metin', link: 'Bağlantı', image: 'Görsel', video: 'Video' };
+const TYPE_NAMES = { text: 'Metin', link: 'Bağlantı', image: 'Görsel', video: 'Video', file: 'Dosya' };
 const STATUS_NAMES = { pending: 'Bekliyor', failed: 'Gönderilemedi', local: 'Yalnızca eklentide' };
-let items = [];
+const PAGE = 60;
+const PREVIEW_LIMIT = 20 * 1024 * 1024;
+let items = [];      // eklentinin kendi kayıtları
+let remote = null;   // uygulamanın geçmişi: { items, total, counts, rev }; bağlı değilken null
+let limit = PAGE;
 let type = '';
 let urls = [];
+const previews = new Map(); // uygulama öğesi -> önizleme adresi
 let appUp = null;
+let outdated = false;
 let host = '';
 
 const rtf = new Intl.RelativeTimeFormat('tr', { numeric: 'auto' });
@@ -24,10 +30,11 @@ function ago(t) {
 async function showState() {
   const { token, notice } = await local.get(['token', 'notice']);
   const [label, cls] = appUp === null ? ['Denetleniyor…', '']
-    : !appUp ? ['Uygulama kapalı', 'warn'] : token ? ['Bağlı', 'ok'] : ['Bağlı değil', 'warn'];
+    : !appUp ? ['Uygulama kapalı', 'warn'] : !token ? ['Bağlı değil', 'warn'] : outdated ? ['Uygulamayı güncelleyin', 'warn'] : remote ? ['Bağlı', 'ok'] : ['Bağlanıyor…', ''];
   $('status').textContent = label;
   $('status').className = cls;
   $('pair').hidden = !(appUp && !token);
+  $('clear').hidden = Boolean(remote) || !$('confirm').hidden; // bağlıyken liste uygulamanındır
   $('notice').hidden = !notice;
   $('notice').firstElementChild.textContent = notice || '';
 }
@@ -124,29 +131,155 @@ function card(item) {
   return li;
 }
 
+// ---------- uygulamanın geçmişi ----------
+
+async function api(path, options = {}) {
+  const { token } = await local.get('token');
+  if (!token) throw Object.assign(new Error('Bağlı değil'), { status: 401 });
+  const res = await fetch(APP + path, { ...options, headers: { Authorization: `Bearer ${token}` } });
+  if (res.ok) return res;
+  const error = (await res.json().catch(() => null))?.error || `HTTP ${res.status}`;
+  if (res.status === 401 && (await local.get('token')).token === token) {
+    await local.remove('token'); // uygulamada erişim kaldırılmış
+    await local.set({ conn: 'unpaired' });
+  }
+  throw Object.assign(new Error(error), { status: res.status });
+}
+
+const observer = new IntersectionObserver((entries) => {
+  for (const { isIntersecting, target } of entries) {
+    if (!isIntersecting) continue;
+    observer.unobserve(target);
+    preview(target);
+  }
+}, { rootMargin: '200px' });
+
+async function preview(node) {
+  const { id } = node.dataset;
+  try {
+    if (!previews.has(id)) previews.set(id, URL.createObjectURL(await (await api(`/v1/items/${id}/content`)).blob()));
+    node.src = previews.get(id);
+  } catch { node.remove(); }
+}
+
+function appCard(item) {
+  const li = el('li');
+  if ((item.type === 'image' || item.type === 'video') && !item.contentMissing && item.size <= PREVIEW_LIMIT) {
+    const media = el(item.type === 'image' ? 'img' : 'video');
+    media.dataset.id = item.id;
+    if (item.type === 'image') media.alt = item.fileName || 'Kopyalanan görsel';
+    else { media.muted = true; media.preload = 'metadata'; media.setAttribute('aria-label', item.fileName || 'Video'); }
+    if (previews.has(item.id)) media.src = previews.get(item.id); else observer.observe(media);
+    li.append(media);
+  }
+  li.append(el('p', 'preview', (item.text || item.fileName || item.title || '').slice(0, 300)));
+  const src = item.source?.url;
+  const meta = [TYPE_NAMES[item.type], hostOf(src) || item.source?.app?.replace(/\.exe$/i, ''), ago(item.lastUsedAt)].filter(Boolean).join(' · ');
+  const m = el('span', 'meta', meta);
+  m.title = meta;
+  const row = el('div', 'row');
+  row.append(m, action('copy', 'Kopyala', async () => {
+    await api(`/v1/items/${item.id}/copy`, { method: 'POST' }); // panoya uygulama yazar: her tür özgün haliyle gelir
+    await load();
+    $('copied').textContent = 'Kopyalandı';
+    setTimeout(() => { $('copied').textContent = ''; }, 2000);
+  }));
+  if (isHttpUrl(src)) row.append(action('open', 'Kaynağı aç', () => chrome.tabs.create({ url: src })));
+  row.append(action('delete', 'Çöpe at', async () => {
+    await api(`/v1/items/${item.id}/trash`, { method: 'POST' });
+    for (const i of items) if (i.hash === item.hash) await deleteItem(i.id);
+    await load();
+  }));
+  for (const b of row.querySelectorAll('button')) b.dataset.key = `${item.id} ${b.title}`;
+  li.append(row);
+  return li;
+}
+
+// ---------- liste ----------
+
 function render() {
   urls.forEach(URL.revokeObjectURL);
   urls = [];
+  observer.disconnect();
   const q = $('search').value.trim().toLocaleLowerCase('tr');
-  const shown = items.filter((i) => (!type || i.type === type) && (!q ||
+  const known = new Set(remote?.items.map((i) => i.hash));
+  // Bağlıyken yalnızca uygulamaya henüz ulaşmamış kayıtlar eklenir.
+  const own = remote ? items.filter((i) => i.status !== 'synced' && !known.has(i.hash)) : items;
+  const shown = own.filter((i) => (!type || i.type === type) && (!q ||
     [i.text, i.fileName, i.source?.url, i.source?.pageTitle].some((s) => s?.toLocaleLowerCase('tr').includes(q))));
-  $('list').replaceChildren(...shown.map(card));
-  $('empty').hidden = shown.length > 0;
-  $('empty').textContent = items.length ? 'Eşleşen öğe yok.' : 'Henüz kopyalanan bir şey yok.';
+  const cards = [...shown.map(card), ...(remote?.items.map(appCard) || [])];
+  const scroll = document.querySelector('main');
+  const top = scroll.scrollTop;
+  const focus = document.activeElement?.dataset?.key;
+  $('list').replaceChildren(...cards);
+  scroll.scrollTop = top;
+  if (focus) [...$('list').querySelectorAll('button')].find((b) => b.dataset.key === focus)?.focus({ preventScroll: true });
+  for (const b of $('tabs').children) {
+    const key = b.dataset.type;
+    b.firstElementChild.textContent = (remote ? remote.counts[key || 'all'] : 0) + own.filter((i) => !key || i.type === key).length;
+  }
+  $('more').hidden = !remote || remote.items.length >= remote.total;
+  $('empty').hidden = cards.length > 0;
+  $('empty').textContent = q || type ? 'Eşleşen öğe yok.' : 'Henüz kopyalanan bir şey yok.';
 }
 
+let turn = 0;
 async function load() {
-  items = (await allItems()).sort((a, b) => b.createdAt - a.createdAt);
+  const mine = ++turn;
+  const own = (await allItems()).sort((a, b) => b.createdAt - a.createdAt);
+  let next = null;
+  let old = false;
+  try {
+    const query = new URLSearchParams({ q: $('search').value.trim(), limit });
+    if (type) query.set('type', type);
+    next = await (await api(`/v1/items?${query}`)).json();
+    appUp = true;
+  } catch (e) {
+    old = e.status === 404; // 1.3'ten eski uygulama geçmişi paylaşmaz
+    if (!e.status) appUp = false;
+  }
+  if (mine !== turn) return;
+  [items, remote, outdated] = [own, next, old];
   render();
+  await showState();
 }
 
-$('search').addEventListener('input', render);
+async function checkApp() {
+  appUp = await fetch(`${APP}/v1/ping`, { signal: AbortSignal.timeout(2000) })
+    .then(async (r) => r.ok && (await r.json()).app === 'CopyPaste').catch(() => false);
+}
+
+// Pencere açıkken masaüstünde kopyalananlar da hemen görünsün.
+async function watch() {
+  try {
+    if (remote) {
+      const { rev } = await (await api('/v1/rev')).json();
+      if (rev !== remote?.rev) await load();
+    } else if (!outdated) {
+      const before = appUp;
+      await checkApp();
+      if (appUp && (await local.get('token')).token) await load();
+      else if (before !== appUp) await showState();
+    }
+  } catch { await load(); }
+  setTimeout(watch, 1000);
+}
+
+let typing;
+$('search').addEventListener('input', () => {
+  limit = PAGE;
+  clearTimeout(typing);
+  typing = setTimeout(load, 150);
+});
+$('more').addEventListener('click', () => { limit += PAGE; load(); });
 $('tabs').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   type = b.dataset.type;
   for (const x of $('tabs').children) x.setAttribute('aria-pressed', String(x === b));
-  render();
+  limit = PAGE;
+  document.querySelector('main').scrollTop = 0;
+  load();
 });
 $('pair').addEventListener('click', () => chrome.runtime.sendMessage({ kind: 'pair' }));
 $('dismiss').addEventListener('click', () => local.set({ notice: '' }));
@@ -171,7 +304,7 @@ $('yes').addEventListener('click', async () => {
 });
 
 chrome.storage.onChanged.addListener((changes) => {
-  if (changes.rev) load();
+  if (changes.rev || changes.token) load();
   if (changes.token || changes.notice || changes.conn) showState();
 });
 
@@ -183,10 +316,9 @@ async function init() {
   $('site').disabled = !host;
   $('site').checked = Boolean(host) && !excluded.includes(host);
   showState();
+  await checkApp();
   await load();
-  appUp = await fetch(`${APP}/v1/ping`, { signal: AbortSignal.timeout(2000) })
-    .then(async (r) => r.ok && (await r.json()).app === 'CopyPaste').catch(() => false);
-  await showState();
   chrome.runtime.sendMessage({ kind: 'flush' });
+  setTimeout(watch, 1000);
 }
 init();

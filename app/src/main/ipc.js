@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { app, ipcMain, dialog, shell } = require('electron');
 const { ID_RE } = require('./protocol');
+const { copyItem, originalOf, missing } = require('./copy-item');
 const { saveExtension } = require('./extension-copy');
 
 const TYPES = ['text', 'link', 'image', 'video', 'file'];
@@ -37,8 +38,6 @@ function registerIpc({ updater, extensionSource, extensionCopy, store, settings,
     if (!item) throw new Error('Öğe bulunamadı');
     return item;
   };
-  const originalOf = (item) => (item.originalPath && fs.existsSync(item.originalPath) ? item.originalPath : null);
-  const missing = () => new Error('İçerik saklanmadı ve orijinal dosya artık yok');
 
   handle('list', (o) => {
     const opts = {
@@ -64,18 +63,7 @@ function registerIpc({ updater, extensionSource, extensionCopy, store, settings,
 
   handle('copy', async (id) => {
     const item = getItem(id);
-    let content = null;
-    let html = null;
-    let filePath = null;
-    if (item.contentMissing) {
-      filePath = originalOf(item);
-      if (!filePath) throw missing();
-    } else {
-      content = await store.readContent(id);
-      if (item.html) html = await store.readHtml(id);
-    }
-    await clipboard.write({ item, content, html, filePath });
-    await store.touch(id);
+    await copyItem({ store, clipboard }, item);
     return true;
   });
   handle('pin', async (id, pinned) => { getItem(id); await store.setPinned(id, pinned === true); });

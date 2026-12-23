@@ -14,7 +14,7 @@ gerçek bir **git deposunda** tutulur; kopyaladıkların internete gönderilmez.
 
 - **Her kopyayı yakalar:** Ctrl+C, sağ tık > Kopyala, ekran alıntısı, dosya kopyalama. `Ctrl+Shift+V` pencereyi açar.
 - **Geri alır:** öğeyi yeniden panoya koyar, farklı kaydeder ya da çöpten geri yükler.
-- **Chrome eklentisi:** kopyaladıklarını sayfa adresiyle kaydeder; sağ tıkla görsel ve video ekler. Uygulama kapalıyken biriktirir, açılınca gönderir.
+- **Chrome eklentisi:** tüm geçmişini tarayıcıda canlı gösterir, tek tıkla yeniden kopyalatır; kopyaladıklarını sayfa adresiyle kaydeder; sağ tıkla görsel ve video ekler. Uygulama kapalıyken biriktirir, açılınca gönderir.
 - **Otomatik temizlik:** varsayılan 3 gün (1 gün, 7 gün, 30 gün, süresiz ya da özel). Temizlik saatini sen seçersin; sabitlediklerin silinmez.
 - **Depolama uyarısı:** boyut sınırı aşılınca haber verir, türlere göre dağılımı gösterir ve yer açmayı önerir.
 - **Uygulama içi güncelleme:** yeni sürüm çıkınca haber verir; Güncelleme sekmesinden indirip kurarsın. Geçmişin ve ayarların korunur.
@@ -23,11 +23,11 @@ gerçek bir **git deposunda** tutulur; kopyaladıkların internete gönderilmez.
 
 ## Temalar
 
-Ayarlar > Görünüm: Sistem, Açık, Koyu, Neon Yeşil ve Yılbaşı.
+Ayarlar > Görünüm: Sistem, Açık, Koyu, Neon Yeşil, Yılbaşı ve Sonbahar.
 
-| Neon Yeşil | Yılbaşı |
-|---|---|
-| ![Neon Yeşil teması](docs/img/neon.png) | ![Yılbaşı teması](docs/img/yilbasi.png) |
+| Neon Yeşil | Yılbaşı | Sonbahar |
+|---|---|---|
+| ![Neon Yeşil teması](docs/img/neon.png) | ![Yılbaşı teması](docs/img/yilbasi.png) | ![Sonbahar teması](docs/img/sonbahar.png) |
 
 ## Kurulum
 

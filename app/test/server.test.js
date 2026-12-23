@@ -117,3 +117,38 @@ test('paused returns 423', async (t) => {
   assert.ok(res.body.error);
   assert.equal(added.length, 0);
 });
+
+test('eşleşen eklenti geçmişi okur, kopyalar ve çöpe atar; eşleşmeyen hiçbir şey göremez', async (t) => {
+  const { openStore } = require('../src/store');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cp-read-'));
+  const store = await openStore(path.join(dir, 'vault'));
+  const settings = openSettings(dir);
+  const token = 'a'.repeat(64);
+  settings.addToken({ token, origin: ORIGIN, createdAt: 1 });
+  const copied = [];
+  const server = createServer({ store, settings, version: '1', port: 0, getMaxBytes: () => 1000, confirmPair: async () => false, copyItem: async (i) => { copied.push(i.id); } });
+  const base = `http://127.0.0.1:${await server.start()}`;
+  t.after(async () => { await server.stop(); await store.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const call = (url, method = 'GET', auth = token) => fetch(base + url, { method, headers: { origin: ORIGIN, authorization: `Bearer ${auth}` } });
+
+  const { item: text } = await store.add({ type: 'text', text: 'masaüstünde kopyalandı', source: { app: 'notepad.exe' } });
+  const { item: image } = await store.add({ type: 'image', content: Buffer.from('png'), mime: 'image/png', ext: 'png', originalPath: 'C:\\gizli\\a.png' });
+  for (const [url, method] of [['/v1/items', 'GET'], ['/v1/rev', 'GET'], [`/v1/items/${text.id}/copy`, 'POST'], [`/v1/items/${text.id}/trash`, 'POST'], [`/v1/items/${image.id}/content`, 'GET']]) {
+    assert.equal((await call(url, method, 'b'.repeat(64))).status, 401, url);
+  }
+  const raw = await (await call('/v1/items')).text();
+  const all = JSON.parse(raw);
+  assert.equal(all.total, 2);
+  assert.equal(all.counts.text, 1);
+  assert.ok(!raw.includes('gizli')); // dosya yolu sızmaz
+  assert.deepEqual((await (await call('/v1/items?type=text&q=MASAÜSTÜ')).json()).items.map((i) => i.id), [text.id]);
+  assert.equal(await (await call(`/v1/items/${image.id}/content`)).text(), 'png');
+  assert.equal((await call(`/v1/items/${text.id}/content`)).status, 404);
+  assert.equal((await call(`/v1/items/${text.id}/trash`)).status, 404); // GET değiştirmez
+  settings.set({ paused: true }); // duraklatma yalnızca yakalamayı durdurur
+  assert.equal((await call(`/v1/items/${text.id}/copy`, 'POST')).status, 200);
+  assert.deepEqual(copied, [text.id]);
+  assert.equal((await call(`/v1/items/${text.id}/trash`, 'POST')).status, 200);
+  assert.equal(store.get(text.id).deletedAt > 0, true);
+  assert.notEqual((await (await call('/v1/rev')).json()).rev, all.rev);
+});

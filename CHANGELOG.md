@@ -1,5 +1,11 @@
 # Sürüm notları
 
+## 1.3.0
+- **Chrome eklentisi düzeltildi:** eklenti "Bağlı" görünse de liste boş kalıyordu. Kopyaladıklarını uygulamaya gönderiyor, ama uygulamadaki geçmişi okumuyordu. Sorun çözüldü: masaüstünde ya da Chrome'da kopyaladığın her şey artık eklentide de görünüyor; oradan arayabilir, yeniden kopyalayabilir ve çöpe atabilirsin
+- Eklenti kurulunca açık sekmeleri yenilemek gerekmez
+- Güncelleme sekmesine sürüm tarihleri eklendi
+- Temalar ve kartlarla ilgili güncellemeler
+
 ## 1.2.1
 - **Eklentiyi indir:** eklenti klasörünü istediğin yere kaydet, Chrome'da o klasörü seç
 - Uygulama güncellenince indirdiğin eklenti klasörü de yenilenir

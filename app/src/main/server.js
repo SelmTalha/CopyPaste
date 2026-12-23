@@ -3,6 +3,9 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 
 const TEXT_LIMIT = 10 * 1024 * 1024;
+const PREVIEW_LIMIT = 20 * 1024 * 1024;
+const ITEM_RE = /^\/v1\/items\/([0-9]{8}T[0-9]{9}-[0-9a-f]{6})\/(content|copy|trash)$/;
+const TYPES = ['text', 'link', 'image', 'video', 'file'];
 const COOLDOWN_MS = 30_000;
 const ORIGIN_RE = /^chrome-extension:\/\/[a-z0-9_-]{1,64}$/i;
 const EXT = {
@@ -80,7 +83,16 @@ function mediaInput(meta) {
   return { type: meta.type, mime, ext: EXT[mime], fileName, source: cleanSource(meta.source) };
 }
 
-function createServer({ store, settings, version, port, getMaxBytes, confirmPair }) {
+// Eklentiye yalnızca gösterim için gerekenler gider; dosya yolları gitmez.
+const publicItem = ({ id, type, lastUsedAt, size, hash, title, text, fileName, pinned, contentMissing, source }) => ({
+  id, type, lastUsedAt, size, hash, title, text, fileName, pinned, contentMissing,
+  source: { url: source?.url, pageTitle: source?.pageTitle, app: source?.app },
+});
+const int = (v, max, def) => (/^\d{1,9}$/.test(v || '') ? Math.min(max, Number(v)) : def);
+
+function createServer({ store, settings, version, port, getMaxBytes, confirmPair, copyItem }) {
+  let rev = Date.now(); // geçmiş her değiştiğinde artar; eklenti listesini buna bakarak yeniler
+  store.on?.('change', () => { rev++; });
   let server = null;
   let boundPort = port;
   let pairing = false;
@@ -115,6 +127,35 @@ function createServer({ store, settings, version, port, getMaxBytes, confirmPair
     }
   }
 
+  function listItems(params) {
+    const type = params.get('type');
+    const { items, total } = store.list({
+      type: TYPES.includes(type) ? type : undefined, query: (params.get('q') || '').slice(0, 500),
+      limit: int(params.get('limit'), 5000, 60), offset: int(params.get('offset'), 1e9, 0),
+    });
+    return { items: items.map(publicItem), total, counts: store.counts(), rev };
+  }
+
+  async function itemAction(res, id, verb) {
+    const item = store.get(id);
+    if (!item || item.deletedAt) throw new HttpError(404, 'Öğe bulunamadı');
+    if (verb === 'trash') await store.trash(id);
+    else if (verb === 'copy') {
+      try { await copyItem(item); } catch (err) { throw new HttpError(409, err.message || 'Kopyalanamadı'); }
+    } else {
+      if ((item.type !== 'image' && item.type !== 'video') || item.contentMissing) throw new HttpError(404, 'Önizleme yok');
+      if (item.size > PREVIEW_LIMIT) throw new HttpError(413, 'Önizleme için çok büyük');
+      const data = await store.readContent(id);
+      if (!data) throw new HttpError(404, 'Önizleme yok');
+      res.writeHead(200, {
+        'Content-Type': item.mime || 'application/octet-stream', 'Content-Length': data.length,
+        'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': 'sandbox', 'Cache-Control': 'no-store',
+      });
+      return res.end(data);
+    }
+    return send(res, 200, { ok: true });
+  }
+
   async function route(req, res) {
     if (req.headers.host !== `127.0.0.1:${boundPort}`) throw new HttpError(403, 'Geçersiz Host');
     const origin = req.headers.origin;
@@ -138,6 +179,10 @@ function createServer({ store, settings, version, port, getMaxBytes, confirmPair
     if (at === 'GET /v1/ping') return send(res, 200, { app: 'CopyPaste', version });
     if (at === 'POST /v1/pair') return send(res, 200, await pair(origin));
     if (!authorized(req, origin)) throw new HttpError(401, 'Yetkisiz');
+    if (at === 'GET /v1/rev') return send(res, 200, { rev });
+    if (at === 'GET /v1/items') return send(res, 200, listItems(url.searchParams));
+    const [, id, verb] = ITEM_RE.exec(url.pathname) || [];
+    if (id && req.method === (verb === 'content' ? 'GET' : 'POST')) return itemAction(res, id, verb);
     if (at !== 'POST /v1/items/text' && at !== 'POST /v1/items/media') throw new HttpError(404, 'Bulunamadı');
     if (settings.get().paused) throw new HttpError(423, 'Yakalama duraklatıldı');
 

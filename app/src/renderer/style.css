@@ -7,8 +7,8 @@
   --muted: #5d5b69;
   --border: #dddce4;
   --raised: #ffffff;
-  --radius: 10px;
-  --radius-s: 7px;
+  --radius: 5px;
+  --radius-s: 5px;
   --accent: #6d5dfc;
   --accent-hover: #5a49ec;
   --accent-text: #5240d9;
@@ -119,6 +119,37 @@ button:disabled { cursor: default; opacity: .5; }
 .actions { position: absolute; top: 6px; right: 6px; display: flex; gap: 2px; padding: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; opacity: 0; pointer-events: none; transition: opacity .12s; }
 .card:hover .actions, .card:focus-within .actions { opacity: 1; pointer-events: auto; }
 
+/* Varsayılan görünüm: köşeler içe doğru küçük bir yay çizer (eski kartvizit köşesi). */
+:root:not([data-theme]) :is(.card, .box) {
+  --scoop: 9px;
+  --hole: #0000 calc(var(--scoop) - .5px), #000 calc(var(--scoop) + .2px);
+  border-radius: 0;
+  -webkit-mask:
+    linear-gradient(#000 0 0) 50% 0 / calc(100% - 2 * var(--scoop) - 2px) 100% no-repeat, /* kesirli boylarda kenar çizgisi kaybolmasın */
+    linear-gradient(#000 0 0) 0 50% / 100% calc(100% - 2 * var(--scoop) - 2px) no-repeat,
+    radial-gradient(circle at 0 0, var(--hole)) 0 0 / 51% 51% no-repeat,
+    radial-gradient(circle at 100% 0, var(--hole)) 100% 0 / 51% 51% no-repeat,
+    radial-gradient(circle at 0 100%, var(--hole)) 0 100% / 51% 51% no-repeat,
+    radial-gradient(circle at 100% 100%, var(--hole)) 100% 100% / 51% 51% no-repeat;
+}
+:root:not([data-theme]) :is(.card, .box)::after {
+  --arc: #0000 calc(var(--scoop) - .6px), var(--edge, var(--border)) var(--scoop), var(--edge, var(--border)) calc(var(--scoop) + 1px), #0000 calc(var(--scoop) + 1.6px);
+  content: ""; position: absolute; inset: -1px; pointer-events: none;
+  background:
+    radial-gradient(circle at 0 0, var(--arc)) 0 0 / 50% 50% no-repeat,
+    radial-gradient(circle at 100% 0, var(--arc)) 100% 0 / 50% 50% no-repeat,
+    radial-gradient(circle at 0 100%, var(--arc)) 0 100% / 50% 50% no-repeat,
+    radial-gradient(circle at 100% 100%, var(--arc)) 100% 100% / 50% 50% no-repeat;
+}
+:root:not([data-theme]) .card:hover { --edge: var(--muted); }
+:root:not([data-theme]) .card.selected { --edge: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+:root:not([data-theme]) .card:focus-visible { outline: 0; }
+:root:not([data-theme]) .card:focus-visible::after { box-shadow: inset 0 0 0 3px var(--accent-text); }
+
+.dates summary { width: fit-content; list-style: none; cursor: pointer; }
+.dates summary::-webkit-details-marker { display: none; }
+.dates[open] summary .icon { transform: rotate(180deg); }
+.dates dl { margin-top: 12px; font-variant-numeric: tabular-nums; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; padding: 6px 13px; background-color: var(--raised); border: 1px solid var(--border); border-radius: var(--radius-s); font-weight: 550; white-space: nowrap; transition: background-color .12s, border-color .12s; }
 .btn:hover:not(:disabled) { border-color: var(--muted); }
 .btn:active:not(:disabled) { transform: translateY(1px); }
@@ -165,7 +196,7 @@ input[type="checkbox"].switch { appearance: none; position: relative; flex: none
 input[type="checkbox"].switch::before { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); transition: transform .12s; }
 input[type="checkbox"].switch:checked { background: var(--accent); border-color: var(--accent); }
 input[type="checkbox"].switch:checked::before { transform: translateX(16px); background: var(--on-accent); }
-.themes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 0; padding: 0; border: 0; }
+.themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; padding: 0; border: 0; }
 .themes legend { padding: 0 0 8px; color: var(--muted); }
 .theme { display: flex; flex-direction: column; gap: 6px; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius-s); text-align: center; cursor: pointer; }
 .theme:hover { border-color: var(--muted); }

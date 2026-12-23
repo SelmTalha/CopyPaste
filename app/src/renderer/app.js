@@ -20,11 +20,11 @@
   const TYPE_NAMES = { text: 'Metin', link: 'Bağlantı', image: 'Görsel', video: 'Video', file: 'Dosya' };
   const RETENTION = [[1, '1 gün'], [3, '3 gün'], [7, '7 gün'], [30, '30 gün'], [0, 'Süresiz']];
 
-  const THEMES = [['system', 'Sistem'], ['light', 'Açık'], ['dark', 'Koyu'], ['neon', 'Neon Yeşil'], ['yilbasi', 'Yılbaşı']];
+  const THEMES = [['system', 'Sistem'], ['light', 'Açık'], ['dark', 'Koyu'], ['neon', 'Neon Yeşil'], ['yilbasi', 'Yılbaşı'], ['sonbahar', 'Sonbahar']];
 
   // Açık ve Koyu'yu ana süreç (nativeTheme) uygular; burada yalnızca özel temalar işaretlenir.
   function applyTheme(theme) {
-    if (theme === 'neon' || theme === 'yilbasi') document.documentElement.dataset.theme = theme;
+    if (['neon', 'yilbasi', 'sonbahar'].includes(theme)) document.documentElement.dataset.theme = theme;
     else delete document.documentElement.dataset.theme;
   }
   applyTheme(new URLSearchParams(location.search).get('theme'));
@@ -110,6 +110,13 @@
 
   function formatDate(ms) {
     return new Date(ms).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' });
+  }
+
+  // "23.12.2026 | 20.56"
+  function stampDate(ms) {
+    const d = new Date(ms);
+    const two = (n) => String(n).padStart(2, '0');
+    return `${two(d.getDate())}.${two(d.getMonth() + 1)}.${d.getFullYear()} | ${two(d.getHours())}.${two(d.getMinutes())}`;
   }
 
   // "Yarın 03:00", "Dün 03:00", "12 Ocak 03:00"
@@ -696,6 +703,8 @@
     } catch (err) { fail('Güncelleme durumu alınamadı', err); }
   }
 
+  let datesOpen = false; // ekran yenilenince açık kalsın
+
   async function loadUpdate() {
     const mine = ++generation;
     try {
@@ -706,7 +715,7 @@
         unsupported: ['CopyPaste ' + u.current, 'Otomatik güncelleme yalnızca kurulum dosyasıyla kurulan sürümde çalışır.'],
         idle: ['CopyPaste ' + u.current, 'Yeni sürüm olup olmadığını denetleyebilirsiniz.'],
         checking: ['Denetleniyor…', 'Yeni sürüm aranıyor.'],
-        none: ['CopyPaste güncel', 'En son sürümü kullanıyorsunuz: ' + u.current],
+        none: ['Güncelsiniz' + (u.currentReleasedAt ? ' · ' + stampDate(u.currentReleasedAt) : ''), 'En son sürümü kullanıyorsunuz: CopyPaste ' + u.current],
         available: ['CopyPaste ' + u.version + ' hazır', 'Şu anki sürümünüz ' + u.current + '. Geçmişiniz ve ayarlarınız korunur.'],
         downloading: ['CopyPaste ' + u.version + ' indiriliyor', '%' + u.percent + ' tamamlandı. Uygulamayı kullanmaya devam edebilirsiniz.'],
         ready: ['CopyPaste ' + u.version + ' kurulmaya hazır', 'Uygulama kapanır, güncellenir ve yeniden açılır.'],
@@ -729,7 +738,15 @@
           u.status === 'downloading' && meter(u.percent, 100, 'İndirme ilerlemesi', ''),
           notes && el('h3', { text: 'Bu sürümdeki yenilikler' }),
           notes && el('p', { class: 'notes', text: notes }),
-          el('div', { class: 'row' }, main, u.checkedAt && el('span', { class: 'muted', text: 'Son denetim: ' + formatDate(u.checkedAt) })),
+          el('div', { class: 'row' }, main),
+          el('details', { class: 'dates', open: datesOpen, ontoggle: (e) => { datesOpen = e.target.open; } },
+            el('summary', { class: 'btn', id: 'update-dates' }, 'Sürüm tarihleri', icon('chevron')),
+            el('dl', null, ...[
+              [u.version && u.version + ' yayınlandı', u.releasedAt],
+              [u.current + ' yayınlandı', u.currentReleasedAt],
+              ['Bu bilgisayara kuruldu', u.installedAt],
+              ['Son denetim', u.checkedAt]
+            ].filter(([label, at]) => label && at).flatMap(([label, at]) => [el('dt', { text: label }), el('dd', { text: stampDate(at) })]))),
           field('Yeni sürümleri otomatik denetle', el('input', { type: 'checkbox', class: 'switch', role: 'switch', id: 'set-autoUpdateCheck', checked: !!settings.autoUpdateCheck,
             onchange: (e) => saveSettings({ autoUpdateCheck: e.target.checked }) }), 'GitHub sürüm sayfasına bakılır; kopyaladıklarınız gönderilmez.')),
         el('section', { class: 'box' },

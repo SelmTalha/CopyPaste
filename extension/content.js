@@ -1,5 +1,6 @@
 // Klasik içerik betiği: copy/cut olaylarını izler. Sayfanın ana dünyasına hiçbir şey enjekte edilmez;
-// bu yüzden navigator.clipboard.writeText kullanan "kopyala" düğmeleri burada görülemez (masaüstü uygulaması yakalar).
+// bu yüzden navigator.clipboard.writeText kullanan "kopyala" düğmeleri burada görülemez (masaüstü uygulaması yakalar,
+// eklenti penceresi de uygulamanın geçmişini gösterdiği için orada görünür).
 // document.execCommand('copy') olayları tarayıcıda güvenilir (isTrusted) sayılır ve yakalanır.
 (() => {
   const MAX_TEXT = 5 * 1024 * 1024;

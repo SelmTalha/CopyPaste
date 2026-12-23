@@ -69,7 +69,7 @@ koffi ile `GetClipboardSequenceNumber` yoklanır. `ExcludeClipboardContentFromMo
 
 ## 3) app/src/main/ (index.js giriş, server.js, ipc.js, preload.js, settings.js)
 Tepsi simgesi, tek örnek kilidi, genel kısayol `Ctrl+Shift+V`, pencere kapatınca tepside kalma, Windows ile başlatma.
-Ayarlar `<userData>/settings.json`: `{ paused:false, theme:'system'|'light'|'dark'|'neon'|'yilbasi', hardwareAcceleration:false, launchAtLogin:false, shortcut:'CommandOrControl+Shift+V', maxItemMB:200, tokens:[{token,origin,createdAt}] }`
+Ayarlar `<userData>/settings.json`: `{ paused:false, theme:'system'|'light'|'dark'|'neon'|'yilbasi'|'sonbahar', hardwareAcceleration:false, launchAtLogin:false, shortcut:'CommandOrControl+Shift+V', maxItemMB:200, tokens:[{token,origin,createdAt}] }`
 
 Medya protokolü: `clip://content/<id>` – Range destekli içerik. Pencere: contextIsolation, sandbox, nodeIntegration kapalı, sıkı CSP.
 
@@ -133,3 +133,5 @@ onNavigate(cb)            // ana süreç bir bölümü açtırır: 'settings'
 (1 gün, 3 gün, 7 gün, 30 gün, Süresiz, özel), temizlik saati seçici, uyarı sınırı, sonraki ve son temizlik zamanı,
 "Şimdi temizle" (önizlemede öğe sayısı ve boyutla onay). Sınır aşılınca tüm bölümlerin üstünde uyarı şeridi:
 "Saklamayı 1 güne düşür", "Şimdi temizle", "Ayarlar". Süre kısaltılınca bir sonraki temizlikte kaç öğenin silineceği söylenir.
+
+Eklentinin okuma uçları (`Bearer` ister): `GET /v1/items?type&q&limit&offset`, `GET /v1/rev`, `GET /v1/items/:id/content` (görsel/video, en çok 20 MB), `POST /v1/items/:id/copy`, `POST /v1/items/:id/trash`. Dosya yolları gönderilmez.

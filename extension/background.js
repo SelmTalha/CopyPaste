@@ -11,6 +11,7 @@ chrome.runtime.onInstalled.addListener(() => {
     id: MENU, title: "CopyPaste'e kaydet", contexts: ['image', 'video', 'link', 'selection'],
     documentUrlPatterns: ['http://*/*', 'https://*/*'],
   }));
+  attachOpenTabs().catch(console.error);
   flush();
 });
 chrome.runtime.onStartup.addListener(() => { prune().catch(console.error); flush(); });
@@ -28,6 +29,13 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   job.then(() => reply({ ok: true }), (e) => reply({ ok: false, error: String(e) }));
   return true;
 });
+
+// Eklenti kurulmadan önce açılmış sekmeler yenilenmeden de yakalansın.
+async function attachOpenTabs() {
+  const tabs = await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] });
+  await Promise.allSettled(tabs.filter((t) => !t.discarded).map((t) =>
+    chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, files: ['content.js'] })));
+}
 
 async function sha256(data) {
   const buf = await crypto.subtle.digest('SHA-256', data);

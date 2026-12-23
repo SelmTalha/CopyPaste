@@ -12,6 +12,7 @@ const { openSettings, validatePatch } = require('./settings');
 const { registerScheme, handleClip } = require('./protocol');
 const { createUpdater } = require('./updater');
 const { refreshExtension, isOurs } = require('./extension-copy');
+const { copyItem } = require('./copy-item');
 const { registerIpc } = require('./ipc');
 
 if (process.env.COPYPASTE_DATA_DIR) {
@@ -37,7 +38,7 @@ let quitting = false;
 let cleaned = false;
 const warnings = [];
 
-const BACKGROUNDS = { neon: '#060907', yilbasi: '#0d1f1a' };
+const BACKGROUNDS = { neon: '#060907', yilbasi: '#0d1f1a', sonbahar: '#100906' };
 function applyTheme(theme) {
   nativeTheme.themeSource = theme in BACKGROUNDS ? 'dark' : theme; // başlık çubuğu da uyar
   win?.setBackgroundColor(background(theme));
@@ -148,7 +149,7 @@ async function confirmPair(origin) {
     type: 'question',
     title: 'CopyPaste',
     message: 'Bir Chrome eklentisi bağlanmak istiyor',
-    detail: `${origin}\n\nBu isteği siz başlattıysanız izin verin.`,
+    detail: `${origin}\n\nİzin verirseniz eklenti kopyalama geçmişinizi gösterebilir, kopyalayabilir ve çöpe atabilir. Bu isteği siz başlatmadıysanız reddedin.`,
     buttons: ['İzin ver', 'Reddet'],
     defaultId: 1,
     cancelId: 1,
@@ -198,7 +199,16 @@ async function start() {
   session.defaultSession.setPermissionCheckHandler(() => false);
   Menu.setApplicationMenu(null);
   handleClip(store);
+  if (settings.get().installed?.version !== app.getVersion()) {
+    settings.setInstalled({ version: app.getVersion(), at: Date.now(), releasedAt: null }); // yeni sürümün ilk açılışı
+  }
   updater = createUpdater({
+    installed: settings.get().installed,
+    onReleased: (releasedAt) => settings.setInstalled({ ...settings.get().installed, releasedAt }),
+    releaseDate: async (version) => {
+      const res = await electron.net.fetch(`https://api.github.com/repos/SelmTalha/CopyPaste/releases/tags/v${version}`, { signal: AbortSignal.timeout(8000) });
+      return (res.ok && Date.parse((await res.json()).published_at)) || null;
+    },
     // Yalnızca kurulum dosyasıyla kurulan uygulama kendini güncelleyebilir.
     supported: app.isPackaged && fs.existsSync(path.join(path.dirname(app.getPath('exe')), 'Uninstall CopyPaste.exe')),
     autoUpdater: app.isPackaged ? require('electron-updater').autoUpdater : null,
@@ -223,6 +233,7 @@ async function start() {
 
   server = createServer({
     store, settings, version: app.getVersion(), port: PORT, confirmPair,
+    copyItem: (item) => copyItem({ store, clipboard }, item),
     getMaxBytes: () => settings.get().maxItemMB * 1024 * 1024,
   });
   try {

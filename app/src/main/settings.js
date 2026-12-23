@@ -12,7 +12,7 @@ const intIn = (min, max) => (v) => Number.isInteger(v) && v >= min && v <= max;
 const VALID = {
   paused: (v) => typeof v === 'boolean',
   launchAtLogin: (v) => typeof v === 'boolean',
-  theme: (v) => ['system', 'light', 'dark', 'neon', 'yilbasi'].includes(v),
+  theme: (v) => ['system', 'light', 'dark', 'neon', 'yilbasi', 'sonbahar'].includes(v),
   autoUpdateCheck: (v) => typeof v === 'boolean',
   hardwareAcceleration: (v) => typeof v === 'boolean',
   shortcut: (v) => typeof v === 'string' && v.length <= 60 &&
@@ -36,12 +36,13 @@ function validatePatch(patch) {
 
 function openSettings(dir) {
   const file = path.join(dir, 'settings.json');
-  const data = { ...DEFAULTS, lastCleanupAt: null, scheduleChangedAt: null, lastWarnAt: null, extensionCopy: null, tokens: [] };
+  const data = { ...DEFAULTS, lastCleanupAt: null, scheduleChangedAt: null, lastWarnAt: null, extensionCopy: null, installed: null, tokens: [] };
   try {
     const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
     for (const k of Object.keys(VALID)) if (VALID[k](raw[k])) data[k] = raw[k];
     for (const k of STAMPS) if (Number.isFinite(raw[k])) data[k] = raw[k];
     if (typeof raw.extensionCopy === 'string') data.extensionCopy = raw.extensionCopy;
+    if (raw.installed && typeof raw.installed.version === 'string' && Number.isFinite(raw.installed.at)) data.installed = raw.installed;
     if (Array.isArray(raw.tokens)) data.tokens = raw.tokens.filter(validToken);
   } catch (err) {
     // bozuk dosya: yedekle, varsayılanlarla devam et
@@ -66,6 +67,8 @@ function openSettings(dir) {
       data[key] = at;
       save();
     },
+    // Çalışan sürüm: { version, at: bu bilgisayara geldiği an, releasedAt: GitHub'da yayınlandığı an }
+    setInstalled(info) { data.installed = info; save(); },
     setExtensionCopy(dir) { data.extensionCopy = dir; save(); },
     addToken(entry) {
       data.tokens = [...data.tokens.filter((t) => t.origin !== entry.origin), entry];

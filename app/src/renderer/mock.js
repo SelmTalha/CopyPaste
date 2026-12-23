@@ -46,7 +46,7 @@
     item('text', 10 * DAY, { text: 'Eski adres: Lale Sokak No: 5, Kadıköy', deletedAt: now - DAY })
   ];
 
-  const update = { status: 'available', current: '1.2.0', version: '1.3.0', notes: '<ul><li>Örnek yenilik</li><li>Örnek düzeltme</li></ul>', percent: 0, error: '', checkedAt: now };
+  const update = { status: 'available', current: '1.2.0', version: '1.3.0', notes: '<ul><li>Örnek yenilik</li><li>Örnek düzeltme</li></ul>', percent: 0, error: '', checkedAt: now, installedAt: now - 3600e3, currentReleasedAt: now - 7200e3, releasedAt: now - 600e3 };
   const settings = { autoUpdateCheck: true, theme: new URLSearchParams(location.search).get('theme') || 'system', paused: false, launchAtLogin: false, hardwareAcceleration: false, shortcut: 'CommandOrControl+Shift+V', maxItemMB: 200,
     retentionDays: 3, cleanupTime: '03:00', storageWarnMB: 2048, lastCleanupAt: null,
     connectedExtensions: [{ origin: 'chrome-extension://ornekeklentikimligi', createdAt: now - 6 * DAY }], warnings: [] };

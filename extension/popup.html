@@ -10,18 +10,20 @@
 <header>
   <h1>CopyPaste</h1>
   <span id="status" role="status">Denetleniyor…</span>
+  <span id="copied" role="status"></span>
   <button id="pair" class="primary" hidden>Bağlan</button>
 </header>
 <p id="notice" role="alert" hidden><span></span><button id="dismiss">Kapat</button></p>
 <input id="search" type="search" placeholder="Geçmişte ara" aria-label="Geçmişte ara">
 <nav id="tabs" aria-label="Tür">
-  <button data-type="" aria-pressed="true">Tümü</button>
-  <button data-type="text" aria-pressed="false">Metin</button>
-  <button data-type="link" aria-pressed="false">Bağlantı</button>
-  <button data-type="image" aria-pressed="false">Görsel</button>
-  <button data-type="video" aria-pressed="false">Video</button>
+  <button data-type="" aria-pressed="true"><b></b>Tümü</button>
+  <button data-type="text" aria-pressed="false"><b></b>Metin</button>
+  <button data-type="link" aria-pressed="false"><b></b>Bağlantı</button>
+  <button data-type="image" aria-pressed="false"><b></b>Görsel</button>
+  <button data-type="video" aria-pressed="false"><b></b>Video</button>
+  <button data-type="file" aria-pressed="false"><b></b>Dosya</button>
 </nav>
-<main><ul id="list"></ul><p id="empty" hidden></p></main>
+<main><ul id="list"></ul><button id="more" hidden>Daha fazla göster</button><p id="empty" hidden></p></main>
 <footer>
   <label><input type="checkbox" role="switch" id="capture"> Yakalama açık</label>
   <label><input type="checkbox" role="switch" id="site"> Bu sitede yakalama</label>

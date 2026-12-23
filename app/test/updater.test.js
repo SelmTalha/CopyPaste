@@ -49,3 +49,16 @@ test('kapalıyken ve desteklenmeyen kurulumda otomatik denetlemez', async () => 
   assert.equal((await b.u.check()).status, 'unsupported');
   assert.deepEqual(b.calls, []);
 });
+
+test('yayın saati bir kez alınır; alınamazsa denetim yine başarılıdır', async () => {
+  const asked = [];
+  const saved = [];
+  const a = setup({ installed: { at: 5 }, onReleased: (at) => saved.push(at), releaseDate: async (v) => { asked.push(v); return v === '1.0.0' ? 100 : 200; } });
+  const s = await a.u.check();
+  assert.deepEqual([s.status, s.installedAt, s.currentReleasedAt, s.releasedAt], ['available', 5, 100, 200]);
+  await a.u.check();
+  assert.deepEqual(saved, [100]);
+  assert.deepEqual(asked, ['9.0.0', '1.0.0', '9.0.0']);
+  const b = setup({ releaseDate: async () => { throw new Error('çevrimdışı'); } });
+  assert.equal((await b.u.check()).status, 'available');
+});

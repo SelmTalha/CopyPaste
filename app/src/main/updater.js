@@ -11,8 +11,9 @@ function explain(err) {
   return 'Güncelleme tamamlanamadı. Daha sonra yeniden deneyin.';
 }
 
-function createUpdater({ autoUpdater, supported, version, isEnabled, onChange = () => {}, onAvailable = () => {}, log = () => {}, timers = globalThis }) {
-  let state = { status: supported ? 'idle' : 'unsupported', current: version, version: null, notes: '', percent: 0, error: '', checkedAt: null };
+function createUpdater({ releaseDate = async () => null, installed = {}, onReleased = () => {}, autoUpdater, supported, version, isEnabled, onChange = () => {}, onAvailable = () => {}, log = () => {}, timers = globalThis }) {
+  let state = { status: supported ? 'idle' : 'unsupported', current: version, version: null, notes: '', percent: 0, error: '', checkedAt: null,
+    installedAt: installed.at || null, currentReleasedAt: installed.releasedAt || null, releasedAt: null };
   let first = null;
   let interval = null;
   let announced = null;
@@ -38,12 +39,21 @@ function createUpdater({ autoUpdater, supported, version, isEnabled, onChange = 
     autoUpdater.on('error', (err) => { log('güncelleme hatası', err); set({ status: 'error', error: explain(err) }); });
   }
 
+  // Yayın saati yalnızca bilgi amaçlıdır; alınamazsa denetim yine başarılı sayılır.
+  async function dates() {
+    const ask = (v) => releaseDate(v).catch(() => null);
+    if (state.version) set({ releasedAt: await ask(state.version) });
+    if (state.currentReleasedAt) return;
+    const at = await ask(version);
+    if (at) { set({ currentReleasedAt: at }); onReleased(at); }
+  }
+
   const updater = {
     state: () => ({ ...state }),
     async check() {
       if (!supported || busy()) return updater.state();
       set({ status: 'checking', error: '' });
-      try { await autoUpdater.checkForUpdates(); } catch (err) { set({ status: 'error', error: explain(err) }); }
+      try { await autoUpdater.checkForUpdates(); await dates(); } catch (err) { set({ status: 'error', error: explain(err) }); }
       return updater.state();
     },
     async download() {
