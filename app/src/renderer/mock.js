@@ -46,7 +46,7 @@
     item('text', 10 * DAY, { text: 'Eski adres: Lale Sokak No: 5, Kadıköy', deletedAt: now - DAY })
   ];
 
-  const settings = { paused: false, launchAtLogin: false, hardwareAcceleration: false, shortcut: 'CommandOrControl+Shift+V', maxItemMB: 200,
+  const settings = { theme: new URLSearchParams(location.search).get('theme') || 'system', paused: false, launchAtLogin: false, hardwareAcceleration: false, shortcut: 'CommandOrControl+Shift+V', maxItemMB: 200,
     retentionDays: 3, cleanupTime: '03:00', storageWarnMB: 2048, lastCleanupAt: null,
     connectedExtensions: [{ origin: 'chrome-extension://ornekeklentikimligi', createdAt: now - 6 * DAY }], warnings: [] };
   const commits = items.map((it, i) => ({ oid: (i + 1).toString(16).padStart(2, '0').repeat(20), message: 'add: ' + it.type + ' ' + it.id, timestamp: Math.floor(it.createdAt / 1000) }));

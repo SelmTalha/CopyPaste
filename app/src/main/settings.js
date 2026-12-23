@@ -5,13 +5,14 @@ const path = require('node:path');
 const DEFAULTS = {
   paused: false, launchAtLogin: false, shortcut: 'CommandOrControl+Shift+V', maxItemMB: 200,
   retentionDays: 3, cleanupTime: '03:00', storageWarnMB: 2048,
-  hardwareAcceleration: false, // bazı ekran kartlarında kaydırırken görüntü parçalanıyor
+  theme: 'system', hardwareAcceleration: false, // bazı ekran kartlarında kaydırırken görüntü parçalanıyor
 };
 const intIn = (min, max) => (v) => Number.isInteger(v) && v >= min && v <= max;
 // Arayüzün değiştirebildiği anahtarlar
 const VALID = {
   paused: (v) => typeof v === 'boolean',
   launchAtLogin: (v) => typeof v === 'boolean',
+  theme: (v) => ['system', 'light', 'dark', 'neon', 'yilbasi'].includes(v),
   hardwareAcceleration: (v) => typeof v === 'boolean',
   shortcut: (v) => typeof v === 'string' && v.length <= 60 &&
     /^((CommandOrControl|CmdOrCtrl|Control|Ctrl|Command|Cmd|Alt|AltGr|Shift|Super|Meta)\+)+[^+\s]+$/i.test(v) &&

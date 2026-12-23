@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const electron = require('electron');
-const { app, BrowserWindow, Menu, Tray, Notification, nativeImage, globalShortcut, dialog, session } = electron;
+const { app, BrowserWindow, Menu, Tray, Notification, nativeImage, globalShortcut, dialog, session, nativeTheme } = electron;
 const { openStore } = require('../store');
 const { createClipboard, clearExports } = require('../clipboard');
 const { createServer } = require('./server');
@@ -34,6 +34,13 @@ let quitting = false;
 let cleaned = false;
 const warnings = [];
 
+const BACKGROUNDS = { neon: '#060907', yilbasi: '#0d1f1a' };
+function applyTheme(theme) {
+  nativeTheme.themeSource = theme in BACKGROUNDS ? 'dark' : theme; // başlık çubuğu da uyar
+  win?.setBackgroundColor(background(theme));
+}
+const background = (theme) => BACKGROUNDS[theme] || (nativeTheme.shouldUseDarkColors ? '#17161c' : '#f7f7f9');
+
 function showWindow() {
   if (!win) return;
   if (win.isMinimized()) win.restore();
@@ -53,9 +60,11 @@ const notify = (change) => win?.webContents.send('change', change);
 const getSettings = () => ({ ...settings.public(), warnings: [...warnings] });
 
 function createWindow(hidden) {
+  const { theme } = settings.get();
+  applyTheme(theme);
   win = new BrowserWindow({
     width: 1100, height: 720, minWidth: 760, minHeight: 480, show: false,
-    title: 'CopyPaste', icon: nativeImage.createFromPath(asset('icon-256.png')),
+    title: 'CopyPaste', backgroundColor: background(theme), icon: nativeImage.createFromPath(asset('icon-256.png')),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -66,7 +75,7 @@ function createWindow(hidden) {
     e.preventDefault();
     win.hide();
   });
-  win.loadFile(PAGE).catch((err) => logError('arayüz yüklenemedi', err));
+  win.loadFile(PAGE, { query: { theme } }).catch((err) => logError('arayüz yüklenemedi', err));
 }
 
 function updateTray() {
@@ -108,6 +117,7 @@ function setSettings(patch) {
   }
   settings.set(patch);
   const now = settings.get();
+  if (patch.theme !== undefined) applyTheme(now.theme);
   if (patch.paused !== undefined) clipboard.setPaused(now.paused);
   if (patch.maxItemMB !== undefined) store.maxItemBytes = now.maxItemMB * 1024 * 1024;
   if (patch.launchAtLogin !== undefined) {

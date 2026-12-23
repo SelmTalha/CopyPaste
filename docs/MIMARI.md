@@ -69,7 +69,7 @@ koffi ile `GetClipboardSequenceNumber` yoklanır. `ExcludeClipboardContentFromMo
 
 ## 3) app/src/main/ (index.js giriş, server.js, ipc.js, preload.js, settings.js)
 Tepsi simgesi, tek örnek kilidi, genel kısayol `Ctrl+Shift+V`, pencere kapatınca tepside kalma, Windows ile başlatma.
-Ayarlar `<userData>/settings.json`: `{ paused:false, hardwareAcceleration:false, launchAtLogin:false, shortcut:'CommandOrControl+Shift+V', maxItemMB:200, tokens:[{token,origin,createdAt}] }`
+Ayarlar `<userData>/settings.json`: `{ paused:false, theme:'system'|'light'|'dark'|'neon'|'yilbasi', hardwareAcceleration:false, launchAtLogin:false, shortcut:'CommandOrControl+Shift+V', maxItemMB:200, tokens:[{token,origin,createdAt}] }`
 
 Medya protokolü: `clip://content/<id>` – Range destekli içerik. Pencere: contextIsolation, sandbox, nodeIntegration kapalı, sıkı CSP.
 

@@ -19,6 +19,15 @@
   const TYPE_NAMES = { text: 'Metin', link: 'Bağlantı', image: 'Görsel', video: 'Video', file: 'Dosya' };
   const RETENTION = [[1, '1 gün'], [3, '3 gün'], [7, '7 gün'], [30, '30 gün'], [0, 'Süresiz']];
 
+  const THEMES = [['system', 'Sistem'], ['light', 'Açık'], ['dark', 'Koyu'], ['neon', 'Neon Yeşil'], ['yilbasi', 'Yılbaşı']];
+
+  // Açık ve Koyu'yu ana süreç (nativeTheme) uygular; burada yalnızca özel temalar işaretlenir.
+  function applyTheme(theme) {
+    if (theme === 'neon' || theme === 'yilbasi') document.documentElement.dataset.theme = theme;
+    else delete document.documentElement.dataset.theme;
+  }
+  applyTheme(new URLSearchParams(location.search).get('theme'));
+
   const state = {
     section: 'all', query: '', items: [], total: 0,
     selected: null, detailItem: null, detailSig: '',
@@ -617,14 +626,14 @@
     metaRow(meta, 'Sayfa', urlButton(source.url, source.pageTitle));
     metaRow(meta, 'Medya adresi', urlButton(source.mediaUrl));
 
-    const actions = el('div', { class: 'row' }, ...(trashed
+    const actions = el('div', { class: 'action-grid' }, ...(trashed
       ? [button('Geri yükle', 'restore', () => restoreItem(item), { class: 'btn primary' }),
         button('Kalıcı sil', 'trash', () => purgeItem(item), { class: 'btn danger' })]
-      : [button('Kopyala', 'copy', () => copyItem(item), { class: 'btn primary' }),
-        item.type === 'link' && isWebUrl(item.text) && button('Bağlantıyı aç', 'external', () => openLink(item.text)),
+      : [button('Kopyala', 'copy', () => copyItem(item), { class: 'btn primary wide span' }),
+        item.type === 'link' && isWebUrl(item.text) && button('Bağlantıyı aç', 'external', () => openLink(item.text), { class: 'btn span' }),
         button('Farklı kaydet', 'save', () => run(() => api.saveAs(item.id), null, 'Kaydedilemedi'), { disabled: !!item.contentMissing }),
         button('Klasörde göster', 'folder', () => run(() => api.reveal(item.id), null, 'Klasör açılamadı'), { disabled: !!item.contentMissing && !item.originalPath }),
-        button(item.pinned ? 'Sabitlemeyi kaldır' : 'Sabitle', 'pin', () => togglePin(item)),
+        button(item.pinned ? 'Sabiti kaldır' : 'Sabitle', 'pin', () => togglePin(item)),
         button('Çöpe at', 'trash', () => trashItem(item), { class: 'btn danger' })]));
 
     detail.replaceChildren(
@@ -773,8 +782,8 @@
     });
   }
 
-  function field(label, control) {
-    return el('label', { class: 'field' }, el('span', { text: label }), control);
+  function field(label, control, hint) {
+    return el('label', { class: 'field' }, el('span', null, label, hint && el('small', { text: hint })), control);
   }
 
   // Yazarken kaydetmez: odak çıkınca ya da Enter'a basınca kaydeder.
@@ -886,12 +895,13 @@
       state.storage = storage;
       renderStrip();
       const top = scroller.scrollTop;
-      const checkbox = (key) => el('input', { type: 'checkbox', checked: !!settings[key], id: 'set-' + key,
+      applyTheme(settings.theme);
+      const checkbox = (key) => el('input', { type: 'checkbox', class: 'switch', role: 'switch', checked: !!settings[key], id: 'set-' + key,
         onchange: (e) => saveSettings({ [key]: e.target.checked }) });
-      const size = commitInput({ type: 'number', min: 1, max: 4096, step: 1, value: String(settings.maxItemMB), id: 'set-maxItemMB' }, (input) => {
+      const size = commitInput({ type: 'number', min: 1, max: 1000, step: 1, value: String(settings.maxItemMB), id: 'set-maxItemMB' }, (input) => {
         const value = Math.round(Number(input.value));
-        if (value >= 1 && value <= 4096) saveSettings({ maxItemMB: value });
-        else { input.value = settings.maxItemMB; toast('1 ile 4096 MB arasında bir değer girin', true); }
+        if (value >= 1 && value <= 1000) saveSettings({ maxItemMB: value });
+        else { input.value = settings.maxItemMB; toast('1 ile 1000 MB arasında bir değer girin', true); }
       });
       const warnings = (settings.warnings || []).map((w) => el('p', { class: 'note', text: typeof w === 'string' ? w : w.message || String(w) }));
       const extensions = settings.connectedExtensions || [];
@@ -900,10 +910,18 @@
       content.replaceChildren(el('div', { class: 'panel' },
         ...warnings,
         el('section', { class: 'box' },
+          el('h2', { text: 'Görünüm' }),
+          el('fieldset', { class: 'themes' },
+            el('legend', { text: 'Tema' }),
+            ...THEMES.map(([key, name]) => el('label', { class: 'theme' },
+              el('input', { type: 'radio', name: 'theme', id: 'theme-' + key, checked: (settings.theme || 'system') === key,
+                onchange: () => { applyTheme(key); saveSettings({ theme: key }, 'Tema: ' + name); } }),
+              el('span', { class: 'swatch swatch-' + key }, el('i')), name)))),
+        el('section', { class: 'box' },
           el('h2', { text: 'Genel' }),
           field('Kaydı duraklat', checkbox('paused')),
           field('Windows ile birlikte başlat', checkbox('launchAtLogin')),
-          field('Donanım hızlandırma (yeniden başlatınca geçerli; görüntü bozulursa kapatın)', checkbox('hardwareAcceleration')),
+          field('Donanım hızlandırma', checkbox('hardwareAcceleration'), 'Yeniden başlatınca geçerli olur. Kaydırırken görüntü bozuluyorsa kapalı tutun.'),
           el('div', { class: 'field' }, el('span', { text: 'Pencereyi açma kısayolu' }), shortcutRecorder(settings.shortcut)),
           field('Öğe boyut sınırı (MB)', size)),
         storageBox(settings, storage),
@@ -919,7 +937,7 @@
             }, { class: 'btn danger' })))
             : [el('p', { class: 'muted', text: 'Bağlı eklenti yok.' })]),
           el('p', { class: 'muted', text: 'Kurulum: chrome://extensions sayfasında Geliştirici modunu açın, "Paketlenmemiş öğe yükle" ile bu klasörü seçin, sonra eklentide Bağlan\'a basın.' }),
-          button('Eklenti klasörünü aç', null, () => run(() => api.openExtensionFolder(), 'Klasör açıldı', 'Klasör açılamadı'), { class: 'btn' }))));
+          button('Eklenti klasörünü aç', 'folder', () => run(() => api.openExtensionFolder(), 'Klasör açıldı', 'Klasör açılamadı'), { class: 'btn start' }))));
       scroller.scrollTop = top;
       if (focusedId && $(focusedId)) $(focusedId).focus({ preventScroll: true });
     } catch (err) {

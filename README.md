@@ -19,6 +19,14 @@ gerçek bir **git deposunda** tutulur; hiçbir şey internete gönderilmez.
 
 ![Depolama ve temizlik ayarları](docs/img/ayarlar.png)
 
+## Temalar
+
+Ayarlar > Görünüm: Sistem, Açık, Koyu, Neon Yeşil ve Yılbaşı.
+
+| Neon Yeşil | Yılbaşı |
+|---|---|
+| ![Neon Yeşil teması](docs/img/neon.png) | ![Yılbaşı teması](docs/img/yilbasi.png) |
+
 ## Kurulum
 
 1. [Son sürümden](https://github.com/SelmTalha/CopyPaste/releases/latest) `CopyPaste-Setup-….exe` dosyasını indir ve çalıştır. Yönetici izni gerekmez.
