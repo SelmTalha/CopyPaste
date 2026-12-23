@@ -46,7 +46,8 @@
     item('text', 10 * DAY, { text: 'Eski adres: Lale Sokak No: 5, Kadıköy', deletedAt: now - DAY })
   ];
 
-  const settings = { theme: new URLSearchParams(location.search).get('theme') || 'system', paused: false, launchAtLogin: false, hardwareAcceleration: false, shortcut: 'CommandOrControl+Shift+V', maxItemMB: 200,
+  const update = { status: 'available', current: '1.2.0', version: '1.3.0', notes: '<ul><li>Örnek yenilik</li><li>Örnek düzeltme</li></ul>', percent: 0, error: '', checkedAt: now };
+  const settings = { autoUpdateCheck: true, theme: new URLSearchParams(location.search).get('theme') || 'system', paused: false, launchAtLogin: false, hardwareAcceleration: false, shortcut: 'CommandOrControl+Shift+V', maxItemMB: 200,
     retentionDays: 3, cleanupTime: '03:00', storageWarnMB: 2048, lastCleanupAt: null,
     connectedExtensions: [{ origin: 'chrome-extension://ornekeklentikimligi', createdAt: now - 6 * DAY }], warnings: [] };
   const commits = items.map((it, i) => ({ oid: (i + 1).toString(16).padStart(2, '0').repeat(20), message: 'add: ' + it.type + ' ' + it.id, timestamp: Math.floor(it.createdAt / 1000) }));
@@ -129,6 +130,11 @@
     },
     async hideWindow() {},
     async openExtensionFolder() {},
+    async copyExtensionPath() {},
+    async updateState() { return clone(update); },
+    async updateCheck() {},
+    async updateDownload() { Object.assign(update, { status: 'ready', percent: 100 }); emit('update'); },
+    async updateInstall() {},
     onChange(cb) { listeners.add(cb); return () => listeners.delete(cb); },
     onNavigate() { return () => {}; }
   };

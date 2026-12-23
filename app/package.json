@@ -1,7 +1,7 @@
 {
   "name": "copypaste",
   "productName": "CopyPaste",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Git destekli yerel kopyalama geçmişi",
   "license": "MIT",
   "main": "src/main/index.js",
@@ -11,6 +11,7 @@
     "dist": "electron-builder --win --publish never"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "isomorphic-git": "^1.45.16",
     "koffi": "^3.5.1"
   },
@@ -83,6 +84,18 @@
       "artifactName": "CopyPaste-Setup-${version}.${ext}",
       "include": "build/installer.nsh",
       "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "SelmTalha",
+        "repo": "CopyPaste"
+      }
+    ]
+  },
+  "overrides": {
+    "electron-updater": {
+      "semver": "^7.8.6"
     }
   }
 }

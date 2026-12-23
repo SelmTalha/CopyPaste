@@ -14,7 +14,8 @@
     { key: 'pinned', label: 'Sabitlenen', icon: 'pin' },
     { key: 'trash', label: 'Çöp', icon: 'trash' },
     { key: 'history', label: 'Git geçmişi', icon: 'history', gap: true },
-    { key: 'settings', label: 'Ayarlar', icon: 'settings' }
+    { key: 'settings', label: 'Ayarlar', icon: 'settings' },
+    { key: 'update', label: 'Güncelleme', icon: 'update' }
   ];
   const TYPE_NAMES = { text: 'Metin', link: 'Bağlantı', image: 'Görsel', video: 'Video', file: 'Dosya' };
   const RETENTION = [[1, '1 gün'], [3, '3 gün'], [7, '7 gün'], [30, '30 gün'], [0, 'Süresiz']];
@@ -357,12 +358,13 @@
   }
 
   function isListSection() {
-    return state.section !== 'history' && state.section !== 'settings';
+    return !['history', 'settings', 'update'].includes(state.section);
   }
 
   function loadView() {
     if (state.section === 'history') return loadHistory();
     if (state.section === 'settings') return loadSettings();
+    if (state.section === 'update') return loadUpdate();
     return loadItems(false);
   }
 
@@ -674,6 +676,73 @@
 
   // ---------- git geçmişi ----------
 
+  // ---------- güncelleme ----------
+
+  // Sürüm notları HTML gelebilir; belgeye hiç eklemeden yalnızca metnini alırız.
+  function plainNotes(notes) {
+    const doc = new DOMParser().parseFromString(notes || '', 'text/html');
+    for (const li of doc.querySelectorAll('li')) li.prepend('• ');
+    for (const block of doc.querySelectorAll('li, p, h1, h2, h3')) block.append('\n');
+    return doc.body.textContent.replace(/\n\s*\n+/g, '\n').trim();
+  }
+
+  async function refreshUpdate() {
+    try {
+      const u = await api.updateState();
+      const node = [...nav.children].find((n) => n.dataset.key === 'update');
+      const waiting = u.status === 'available' || u.status === 'ready';
+      node.querySelector('.count').replaceChildren(...(waiting ? [el('span', { class: 'pill', text: 'Yeni' })] : []));
+      if (state.section === 'update') loadUpdate();
+    } catch (err) { fail('Güncelleme durumu alınamadı', err); }
+  }
+
+  async function loadUpdate() {
+    const mine = ++generation;
+    try {
+      const [u, settings] = await Promise.all([api.updateState(), api.getSettings()]);
+      await pointerReleased();
+      if (mine !== generation) return;
+      const texts = {
+        unsupported: ['CopyPaste ' + u.current, 'Otomatik güncelleme yalnızca kurulum dosyasıyla kurulan sürümde çalışır.'],
+        idle: ['CopyPaste ' + u.current, 'Yeni sürüm olup olmadığını denetleyebilirsiniz.'],
+        checking: ['Denetleniyor…', 'Yeni sürüm aranıyor.'],
+        none: ['CopyPaste güncel', 'En son sürümü kullanıyorsunuz: ' + u.current],
+        available: ['CopyPaste ' + u.version + ' hazır', 'Şu anki sürümünüz ' + u.current + '. Geçmişiniz ve ayarlarınız korunur.'],
+        downloading: ['CopyPaste ' + u.version + ' indiriliyor', '%' + u.percent + ' tamamlandı. Uygulamayı kullanmaya devam edebilirsiniz.'],
+        ready: ['CopyPaste ' + u.version + ' kurulmaya hazır', 'Uygulama kapanır, güncellenir ve yeniden açılır.'],
+        error: ['Güncelleme yapılamadı', u.error]
+      };
+      const [title, text] = texts[u.status];
+      const act = (name) => () => run(() => api[name](), null, 'İşlem yapılamadı');
+      const main = u.status === 'available' ? button('İndir', 'save', act('updateDownload'), { class: 'btn primary', id: 'update-main' })
+        : u.status === 'ready' ? button('Yeniden başlat ve kur', 'update', act('updateInstall'), { class: 'btn primary', id: 'update-main' })
+        : u.status === 'error' && u.version ? button('Yeniden indir', 'save', act('updateDownload'), { class: 'btn primary', id: 'update-main' })
+        : button('Güncellemeleri denetle', 'update', act('updateCheck'), { id: 'update-main', disabled: ['unsupported', 'checking', 'downloading'].includes(u.status) });
+      const focusedId = document.activeElement && document.activeElement.id;
+      const notes = plainNotes(u.notes);
+      const link = (label, url) => el('button', { type: 'button', class: 'linkish', text: label, onclick: () => openLink(url) });
+
+      content.replaceChildren(el('div', { class: 'panel' },
+        el('section', { class: 'box' },
+          el('div', { class: 'update-head' }, el('span', { class: 'mark' }, icon(u.status === 'none' ? 'check' : u.status === 'error' ? 'warn' : 'update')),
+            el('div', { role: 'status' }, el('h2', { text: title }), el('p', { class: 'muted', text }))),
+          u.status === 'downloading' && meter(u.percent, 100, 'İndirme ilerlemesi', ''),
+          notes && el('h3', { text: 'Bu sürümdeki yenilikler' }),
+          notes && el('p', { class: 'notes', text: notes }),
+          el('div', { class: 'row' }, main, u.checkedAt && el('span', { class: 'muted', text: 'Son denetim: ' + formatDate(u.checkedAt) })),
+          field('Yeni sürümleri otomatik denetle', el('input', { type: 'checkbox', class: 'switch', role: 'switch', id: 'set-autoUpdateCheck', checked: !!settings.autoUpdateCheck,
+            onchange: (e) => saveSettings({ autoUpdateCheck: e.target.checked }) }), 'GitHub sürüm sayfasına bakılır; kopyaladıklarınız gönderilmez.')),
+        el('section', { class: 'box' },
+          el('h2', { text: 'Hakkında' }),
+          el('p', { text: 'Geliştiren: Selim Talha Çağlar' }),
+          el('p', { class: 'muted', text: 'Bu uygulama, Anthropic\'in yapay zekâ asistanı Claude\'un desteğiyle geliştirildi.' }),
+          el('div', { class: 'row' }, link('Tanıtım sayfası', 'https://selmtalha.github.io/copypaste/'), link('GitHub', 'https://github.com/SelmTalha/CopyPaste')))));
+      if (focusedId && $(focusedId)) $(focusedId).focus({ preventScroll: true });
+    } catch (err) {
+      if (mine === generation) fail('Güncelleme durumu alınamadı', err);
+    }
+  }
+
   async function loadHistory() {
     const mine = ++generation;
     try {
@@ -936,8 +1005,15 @@
               if (state.section === 'settings') loadSettings();
             }, { class: 'btn danger' })))
             : [el('p', { class: 'muted', text: 'Bağlı eklenti yok.' })]),
-          el('p', { class: 'muted', text: 'Kurulum: chrome://extensions sayfasında Geliştirici modunu açın, "Paketlenmemiş öğe yükle" ile bu klasörü seçin, sonra eklentide Bağlan\'a basın.' }),
-          button('Eklenti klasörünü aç', 'folder', () => run(() => api.openExtensionFolder(), 'Klasör açıldı', 'Klasör açılamadı'), { class: 'btn start' }))));
+          el('h3', { text: 'Eklentiyi kur' }),
+          el('ol', { class: 'guide' },
+            el('li', { text: 'Aşağıdaki düğmeyle eklentinin yolunu kopyalayın.' }),
+            el('li', { text: 'Chrome\'da chrome://extensions adresini açın ve sağ üstten Geliştirici modu\'nu açın.' }),
+            el('li', { text: 'Paketlenmemiş öğe yükle\'ye basın, yolu yapıştırıp Enter\'a basın ve klasörü seçin.' }),
+            el('li', { text: 'Eklenti simgesinden Bağlan\'a basın. Sonraki sürümler uygulamayla birlikte gelir; Chrome\'u yeniden başlatmanız yeterlidir.' })),
+          el('div', { class: 'row' },
+            button('Yolu kopyala', 'copy', () => run(() => api.copyExtensionPath(), 'Eklenti yolu kopyalandı', 'Yol kopyalanamadı'), { class: 'btn primary' }),
+            button('Klasörü aç', 'folder', () => run(() => api.openExtensionFolder(), 'Klasör açıldı', 'Klasör açılamadı'))))));
       scroller.scrollTop = top;
       if (focusedId && $(focusedId)) $(focusedId).focus({ preventScroll: true });
     } catch (err) {
@@ -955,7 +1031,8 @@
   // ---------- yenileme ----------
 
   let refreshTimer = 0;
-  function scheduleRefresh() {
+  function scheduleRefresh(change) {
+    if (change && change.reason === 'update') { refreshUpdate(); return; }
     clearTimeout(refreshTimer);
     refreshTimer = setTimeout(() => {
       refreshCounts();
@@ -966,6 +1043,8 @@
         refreshDetail();
       } else if (state.section === 'history') {
         loadHistory();
+      } else if (state.section === 'update') {
+        loadUpdate();
       } else if (!editingSettings()) {
         loadSettings();
       }
@@ -1096,6 +1175,7 @@
   refreshCounts();
   refreshPaused();
   refreshStorage();
+  refreshUpdate();
   api.onChange(scheduleRefresh);
-  if (api.onNavigate) api.onNavigate((section) => { if (section === 'settings') openStorageSettings(); });
+  if (api.onNavigate) api.onNavigate((section) => { if (section === 'settings') openStorageSettings(); else if (section === 'update') setSection('update'); });
 }());

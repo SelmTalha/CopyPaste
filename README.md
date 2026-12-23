@@ -1,13 +1,14 @@
 <p align="center"><img src="app/src/main/assets/icon-256.png" width="96" alt="CopyPaste simgesi"></p>
 <h1 align="center">CopyPaste</h1>
 <p align="center">Windows için git destekli, yerel kopyalama geçmişi ve Chrome eklentisi.<br>
-<a href="https://github.com/SelmTalha/CopyPaste/releases/latest"><b>Son sürümü indir</b></a> · Windows 10/11 (64 bit) · MIT</p>
+<a href="https://github.com/SelmTalha/CopyPaste/releases/latest"><b>Son sürümü indir</b></a> · <a href="https://selmtalha.github.io/copypaste/">Tanıtım sayfası</a> · Windows 10/11 (64 bit) · MIT<br>
+Geliştiren: <b>Selim Talha Çağlar</b></p>
 
 ![CopyPaste ana ekranı](docs/img/ana.png)
 
 Kopyaladığın her şey (metin, bağlantı, görsel, video, dosya) ayrı bölümlerde birikir. Günler önce kopyaladığın
 bir görseli, asıl dosyası silinmiş olsa bile, orijinal haliyle geri alabilirsin. Geçmiş, bilgisayarındaki
-gerçek bir **git deposunda** tutulur; hiçbir şey internete gönderilmez.
+gerçek bir **git deposunda** tutulur; kopyaladıkların internete gönderilmez.
 
 ## Özellikler
 
@@ -16,6 +17,7 @@ gerçek bir **git deposunda** tutulur; hiçbir şey internete gönderilmez.
 - **Chrome eklentisi:** kopyaladıklarını sayfa adresiyle kaydeder; sağ tıkla görsel ve video ekler. Uygulama kapalıyken biriktirir, açılınca gönderir.
 - **Otomatik temizlik:** varsayılan 3 gün (1 gün, 7 gün, 30 gün, süresiz ya da özel). Temizlik saatini sen seçersin; sabitlediklerin silinmez.
 - **Depolama uyarısı:** boyut sınırı aşılınca haber verir, türlere göre dağılımı gösterir ve yer açmayı önerir.
+- **Uygulama içi güncelleme:** yeni sürüm çıkınca haber verir; Güncelleme sekmesinden indirip kurarsın. Geçmişin ve ayarların korunur.
 
 ![Depolama ve temizlik ayarları](docs/img/ayarlar.png)
 
@@ -34,13 +36,15 @@ Ayarlar > Görünüm: Sistem, Açık, Koyu, Neon Yeşil ve Yılbaşı.
 
 **Chrome eklentisi** (henüz mağazada değil):
 
-1. CopyPaste'te **Ayarlar > Bağlı eklentiler > Eklenti klasörünü aç**'a bas ve klasörün yolunu kopyala.
-2. `chrome://extensions` sayfasında **Geliştirici modu**'nu aç, **Paketlenmemiş öğe yükle** ile bu klasörü seç.
+1. CopyPaste'te **Ayarlar > Bağlı eklentiler > Yolu kopyala**'ya bas.
+2. `chrome://extensions` sayfasında **Geliştirici modu**'nu aç, **Paketlenmemiş öğe yükle**'ye bas, yolu yapıştırıp klasörü seç.
 3. Eklenti simgesine tıkla, **Bağlan** de ve uygulamadaki onayı kabul et. Açık sekmeleri yenile.
+
+Bu adımlar bir kez yapılır; eklentinin yeni sürümleri uygulamayla birlikte gelir (Chrome'u yeniden başlat).
 
 ## Gizlilik
 
-- Hesap ve telemetri yok. Yerel sunucu yalnızca `127.0.0.1` üzerinde çalışır ve onayladığın eklentiyi kabul eder.
+- Hesap ve telemetri yok. Yalnızca yeni sürüm denetimi için GitHub'a bağlanılır; Güncelleme sekmesinden kapatılabilir. Yerel sunucu yalnızca `127.0.0.1` üzerinde çalışır ve onayladığın eklentiyi kabul eder.
 - Parola yöneticilerinin "geçmişe alma" işaretiyle kopyaladıkları kaydedilmez. Bu işareti koymayan programlardan kopyalanan parolalar **kaydedilir**; gerekirse yakalamayı duraklat.
 - Depo (`%APPDATA%\CopyPaste\vault`) **şifreli değildir**; Windows hesabına erişen biri okuyabilir. Uygulamayı kaldırmak bu klasörü silmez.
 - *Çöpe at* geri alınabilir. *Kalıcı sil* ve otomatik temizlik içeriği git geçmişinden de siler.
@@ -65,5 +69,7 @@ npm start
 
 `npm test` testleri çalıştırır, `npm run dist` kurulum dosyasını `dist/` içine üretir. Eklenti testleri: kök klasörde
 `node --test "extension/test/*.test.mjs"`. Modüller, veri biçimi ve yerel API: [docs/MIMARI.md](docs/MIMARI.md).
+
+**Selim Talha Çağlar** tarafından geliştirildi · [selmtalha.github.io](https://selmtalha.github.io)
 
 Lisans: [MIT](LICENSE)

@@ -15,7 +15,7 @@ function safeName(name, ext) {
   return base.toLowerCase().endsWith(e.toLowerCase()) ? base : base + e;
 }
 
-function registerIpc({ store, settings, clipboard, cleanup, pageUrl, getWindow, getSettings, setSettings, revokeExtension }) {
+function registerIpc({ updater, store, settings, clipboard, cleanup, pageUrl, getWindow, getSettings, setSettings, revokeExtension }) {
   const handle = (name, fn) => ipcMain.handle(`api:${name}`, (event, ...args) => {
     const frame = event.senderFrame;
     if (!frame || frame !== getWindow()?.webContents.mainFrame || frame.url.split(/[?#]/)[0] !== pageUrl) {
@@ -131,9 +131,14 @@ function registerIpc({ store, settings, clipboard, cleanup, pageUrl, getWindow, 
     if (typeof origin !== 'string') throw new Error('Geçersiz istek');
     return revokeExtension(origin);
   });
+  const extensionDir = () => (app.isPackaged ? path.join(process.resourcesPath, 'extension') : path.join(app.getAppPath(), '..', 'extension'));
+  handle('copyExtensionPath', () => clipboard.write({ item: { type: 'text', text: extensionDir() } })); // geçmişe eklenmez
+  handle('updateState', () => updater.state());
+  handle('updateCheck', () => updater.check());
+  handle('updateDownload', () => updater.download());
+  handle('updateInstall', () => updater.install());
   handle('openExtensionFolder', async () => {
-    const dir = app.isPackaged ? path.join(process.resourcesPath, 'extension') : path.join(app.getAppPath(), '..', 'extension');
-    const error = await shell.openPath(dir);
+    const error = await shell.openPath(extensionDir());
     if (error) throw new Error('Eklenti klasörü açılamadı');
   });
   handle('hideWindow', () => getWindow()?.hide());

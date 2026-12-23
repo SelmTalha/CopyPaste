@@ -10,6 +10,7 @@ const { createServer } = require('./server');
 const { createCleanup } = require('./cleanup');
 const { openSettings, validatePatch } = require('./settings');
 const { registerScheme, handleClip } = require('./protocol');
+const { createUpdater } = require('./updater');
 const { registerIpc } = require('./ipc');
 
 if (process.env.COPYPASTE_DATA_DIR) {
@@ -29,6 +30,7 @@ let clipboard = null;
 let server = null;
 let settings = null;
 let cleanup = null;
+let updater = null;
 let notification = null; // tıklama olayı için referans tutulur
 let quitting = false;
 let cleaned = false;
@@ -85,6 +87,7 @@ function updateTray() {
     { label: 'Aç', click: showWindow },
     { label: paused ? 'Yakalamayı sürdür' : 'Yakalamayı duraklat', click: () => trySet({ paused: !paused }) },
     { label: 'Depolama ve temizlik…', click: () => openSection('settings') },
+    { label: 'Güncellemeleri denetle…', click: () => { openSection('update'); updater.check(); } },
     { type: 'separator' },
     { label: 'Çıkış', click: () => app.quit() },
   ]));
@@ -164,6 +167,13 @@ function warnStorage({ totalBytes }) {
   notification.show();
 }
 
+function announceUpdate(version) {
+  if (!Notification.isSupported()) return;
+  notification = new Notification({ title: `CopyPaste ${version} hazır`, body: 'Yenilikleri görmek ve güncellemek için tıklayın.', icon: asset('icon-256.png') });
+  notification.on('click', () => openSection('update'));
+  notification.show();
+}
+
 async function start() {
   const userData = app.getPath('userData');
   const { paused, maxItemMB, shortcut } = settings.get();
@@ -184,8 +194,15 @@ async function start() {
   session.defaultSession.setPermissionCheckHandler(() => false);
   Menu.setApplicationMenu(null);
   handleClip(store);
+  updater = createUpdater({
+    // Yalnızca kurulum dosyasıyla kurulan uygulama kendini güncelleyebilir.
+    supported: app.isPackaged && fs.existsSync(path.join(path.dirname(app.getPath('exe')), 'Uninstall CopyPaste.exe')),
+    autoUpdater: app.isPackaged ? require('electron-updater').autoUpdater : null,
+    version: app.getVersion(), isEnabled: () => settings.get().autoUpdateCheck, log: logError,
+    onChange: () => notify({ reason: 'update' }), onAvailable: announceUpdate,
+  });
   registerIpc({
-    store, settings, clipboard, cleanup, pageUrl: pathToFileURL(PAGE).href, getWindow: () => win, getSettings, setSettings,
+    updater,    store, settings, clipboard, cleanup, pageUrl: pathToFileURL(PAGE).href, getWindow: () => win, getSettings, setSettings,
     revokeExtension: (origin) => { settings.revoke(origin); notify({ reason: 'settings' }); return getSettings(); },
   });
   createWindow(process.argv.includes('--hidden'));
@@ -196,6 +213,7 @@ async function start() {
   clipboard.setPaused(paused);
   clipboard.start();
   cleanup.start();
+  updater.start();
   electron.powerMonitor.on('resume', () => cleanup.check());
 
   server = createServer({
@@ -215,6 +233,7 @@ async function shutdown() {
   globalShortcut.unregisterAll();
   try { clipboard?.stop(); } catch (err) { logError('pano durdurulamadı', err); }
   await server?.stop();
+  updater?.stop();
   await cleanup?.stop();
   await store?.close();
 }

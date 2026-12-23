@@ -204,6 +204,15 @@ td.bar { width: 35%; padding-left: 8px; }
 .timeline .msg { overflow-wrap: anywhere; user-select: text; }
 .timeline code { font: 12px "Cascadia Mono", Consolas, monospace; }
 
+.update-head { display: flex; align-items: center; gap: 14px; }
+.update-head .mark { display: inline-flex; padding: 10px; border-radius: var(--radius-s); background: var(--accent-soft); color: var(--accent-text); }
+.update-head .icon { width: 24px; height: 24px; }
+.update-head h2 { font-size: 16px; }
+.notes { max-height: 260px; overflow-y: auto; padding: 12px; background: var(--bg); border-radius: var(--radius-s); white-space: pre-line; overflow-wrap: anywhere; user-select: text; }
+.pill { padding: 1px 8px; border-radius: 99px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 650; }
+.guide { margin: 0; padding-left: 20px; }
+.guide li { padding: 2px 0; }
+
 .toasts { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; z-index: 10; pointer-events: none; }
 .toast { padding: 8px 16px; border-radius: 8px; background: var(--text); color: var(--bg); max-width: 480px; }
 .toast.error { background: var(--danger); color: var(--on-danger); }

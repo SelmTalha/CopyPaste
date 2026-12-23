@@ -4,7 +4,7 @@ Windows arka plan uygulaması (Electron) + Chrome eklentisi (MV3). Kopyalanan he
 **git deposunda** saklanır; geçmişten geri alınır. Veri bilgisayardan çıkmaz. Lisans: MIT.
 
 Kurallar: düz JavaScript, derleme adımı yok. app/ CommonJS, renderer ve extension tarayıcı JS'i.
-Bağımlılıklar yalnızca `electron`, `koffi`, `isomorphic-git`. Arayüz dili Türkçe. Testler `node --test`.
+Bağımlılıklar yalnızca `electron`, `electron-updater`, `koffi`, `isomorphic-git`. Arayüz dili Türkçe. Testler `node --test`.
 Her modül yalnızca kendi klasörüne yazar.
 
 ## Item (meta)
@@ -78,7 +78,8 @@ Medya protokolü: `clip://content/<id>` – Range destekli içerik. Pencere: con
 list(opts), get(id), readText(id), counts(), stats(), log(opts)
 copy(id), pin(id,bool), trash(id), restore(id), purge(ids|'trash'), saveAs(id), reveal(id), openUrl(url)
 getSettings(), setSettings(patch)   // tokens yerine { connectedExtensions: [{origin,createdAt}] } döner
-revokeExtension(origin), hideWindow(), openExtensionFolder()
+revokeExtension(origin), hideWindow(), openExtensionFolder(), copyExtensionPath()
+updateState(), updateCheck(), updateDownload(), updateInstall()   // main/updater.js; değişince onChange({reason:'update'})
 onChange(cb)                        // -> aboneliği kaldıran fonksiyon
 ```
 Hepsi Promise (onChange hariç).

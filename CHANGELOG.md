@@ -1,5 +1,11 @@
 # Sürüm notları
 
+## 1.2.0
+- **Uygulama içi güncelleme:** yeni Güncelleme sekmesinden denetle, indir ve kur; yeni sürüm çıkınca bildirim gelir
+- İndirilen güncelleme doğrulanmadan kurulmaz; geçmişin ve ayarların korunur
+- Daha kolay eklenti kurulumu: tek tıkla yol kopyalama ve adım adım anlatım
+- Hakkında bölümü
+
 ## 1.1.0
 - **Neon Yeşil teması:** siyaha yakın zemin, parlak yeşil vurgular, köşesi kesik kartlar ve butonlar, ikaz şeritleri
 - **Yılbaşı teması:** gece yeşili zemin, kırmızı ve altın vurgular, ışık dizisi, karlı kart üstleri
